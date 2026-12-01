@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/useAuth';
 import api, { groupMembersApi, groupsApi } from '../lib/api';
 import { LogOut, Plus, Users, ArrowRight, UserCircle, Archive, ChevronDown, ChevronRight, TrendingUp, TrendingDown, Search, X } from 'lucide-react';
 import NotificationBell from '../components/NotificationBell';
+import CustomSelect from '../components/CustomSelect';
 
 const normalizeGroup = (payload) => payload?.group || payload?.data || payload || null;
 
@@ -38,73 +39,6 @@ const formatRelativeTime = (dateString) => {
 
   const diffYears = Math.floor(diffDays / 365);
   return `Updated ${diffYears}y ago`;
-};
-
-const DashboardCustomSelect = ({ value, options, onChange, disabled = false }) => {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
-  const selectedOption = options.find((option) => option.value === value);
-
-  useEffect(() => {
-    const handleDocumentClick = (event) => {
-      if (!rootRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleDocumentClick);
-    return () => document.removeEventListener('mousedown', handleDocumentClick);
-  }, []);
-
-  useEffect(() => {
-    const handleEscape = (event) => {
-      if (open && event.key === 'Escape') {
-        event.preventDefault();
-        setOpen(false);
-        rootRef.current?.querySelector('button')?.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [open]);
-
-  return (
-    <div ref={rootRef} className={`custom-select ${open ? 'open' : ''}`}>
-      <button
-        type="button"
-        id="new-group-currency"
-        className="custom-select-trigger"
-        aria-label={`Currency, ${selectedOption?.label || 'Select'}`}
-        aria-expanded={open}
-        onClick={() => {
-          if (disabled) return;
-          setOpen((prev) => !prev);
-        }}
-        disabled={disabled}
-      >
-        <span>{selectedOption?.label || 'Select'}</span>
-        <span className="custom-select-caret">▾</span>
-      </button>
-      {open && (
-        <div className="custom-select-menu">
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`custom-select-option ${option.value === value ? 'active' : ''}`}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 };
 
 const Dashboard = () => {
@@ -569,8 +503,10 @@ const Dashboard = () => {
               )}
             </div>
             <div className="form-group">
-              <label htmlFor="new-group-currency">Currency</label>
-              <DashboardCustomSelect
+              <label id="new-group-currency-label" htmlFor="new-group-currency">Currency</label>
+              <CustomSelect
+                id="new-group-currency"
+                labelId="new-group-currency-label"
                 value={newGroupCurrency} 
                 options={currencyOptions}
                 onChange={setNewGroupCurrency}
