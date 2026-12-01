@@ -74,10 +74,19 @@ Main resources:
 - `groups`
 - nested `expenses`
 - nested `settlements`
+- nested `payment_reminders` (send a reminder for an outstanding payment)
 - nested `invites` (create/list/revoke invite links)
 - `GET /api/v1/invites/:token`
 - `POST /api/v1/invites/:token/accept`
 - `GET /api/v1/groups/:group_id/balances`
+
+## Payment reminders
+
+Run `bin/rails db:migrate` after updating an existing checkout. A creditor can send `POST /api/v1/groups/:group_id/payment_reminders` with `payment_reminder: { to_user_id }` to remind a registered group member who currently owes them money. The amount is calculated on the server using the group's settlement method; sending a reminder does not change balances or record a payment.
+
+Reminders appear in the debtor's notification feed and use existing device push delivery when configured. A payer can turn them off under Profile → Notifications → Payment reminders. Archived groups, guests, unrelated members, and already-settled debts cannot receive reminders through this endpoint.
+
+The cooldown is 24 hours per creditor, debtor, and group. The first request returns `201` and `next_available_at`. Requests during the cooldown return `429`, `Retry-After`, and `next_available_at`; simultaneous requests are serialized under the group lock. Balance suggestions include `reminder.can_send` and `reminder.next_available_at` for payments owed to the current viewer. The saved notification provides cooldown history even after it is read.
 
 ## Automated tests
 

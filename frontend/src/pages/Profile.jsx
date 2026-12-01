@@ -57,6 +57,11 @@ const NOTIFICATION_PREFERENCE_GROUPS = [
         field: 'notify_settlement_deleted',
         label: 'Settlement deletions',
         description: 'When a settlement involving you is removed.'
+      },
+      {
+        field: 'notify_payment_reminder',
+        label: 'Payment reminders',
+        description: 'When a group member reminds you about money you owe them.'
       }
     ]
   },
@@ -85,6 +90,7 @@ const emptyProfileForm = {
   notify_expense_deleted: true,
   notify_settlement_created: true,
   notify_settlement_deleted: true,
+  notify_payment_reminder: true,
   notify_group_member_added: true
 };
 

@@ -2463,6 +2463,30 @@ body:has(.create-group-dialog[open]) {
   white-space: nowrap;
 }
 
+.balance-reminder-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+
+.balance-reminder-action > span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.balance-remind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.payment-reminder-notice {
+  margin-bottom: var(--space-3);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
 .balance-breakdown {
   display: grid;
   gap: var(--space-3);

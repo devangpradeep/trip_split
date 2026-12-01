@@ -47,6 +47,7 @@ Rails.application.routes.draw do
           end
         end
         resources :settlements, only: %i[index create show destroy]
+        resources :payment_reminders, only: :create
         resources :members, controller: 'group_members', only: %i[create destroy] do
           collection do
             get :suggestions

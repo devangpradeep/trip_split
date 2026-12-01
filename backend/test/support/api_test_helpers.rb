@@ -9,6 +9,7 @@ module ApiTestHelpers
     assert_response :ok
     token = response.headers['Authorization']
     assert token.present?, 'Expected login response to include an Authorization header'
+    cookies.delete('_tripsplit_session')
 
     { 'Authorization' => token }
   end
