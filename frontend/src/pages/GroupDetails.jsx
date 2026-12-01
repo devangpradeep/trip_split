@@ -391,7 +391,10 @@ const GroupDetails = () => {
     date: new Date().toISOString().split('T')[0],
     note: ''
   });
-  const [upiPaymentFired, setUpiPaymentFired] = useState(false);
+  const [pendingPaymentAttempt, setPendingPaymentAttempt] = useState(null);
+  const [paymentAttempt, setPaymentAttempt] = useState(null);
+  const upiPaymentFired = Boolean(paymentAttempt);
+  const paymentRequestInFlightRef = useRef(false);
   const [editExpenseError, setEditExpenseError] = useState('');
   const [editExpenseForm, setEditExpenseForm] = useState({
     description: '',
@@ -418,11 +421,12 @@ const GroupDetails = () => {
 
     try {
       groupDataFetchInFlightRef.current = true;
-      const [groupRes, expensesRes, balancesRes, settlementsRes] = await Promise.all([
+      const [groupRes, expensesRes, balancesRes, settlementsRes, attemptsRes] = await Promise.all([
         api.get(`/groups/${id}`),
         api.get(`/groups/${id}/expenses`),
         api.get(`/groups/${id}/balances`),
-        api.get(`/groups/${id}/settlements`)
+        api.get(`/groups/${id}/settlements`),
+        api.get(`/groups/${id}/settlement_attempts`)
       ]);
       setGroup(normalizeGroupPayload(groupRes.data));
       const expensesData = expensesRes.data;
@@ -432,6 +436,7 @@ const GroupDetails = () => {
       setGuestSettlementSuggestions(balancesRes.data.guest_settlement_suggestions || []);
       const settlementsData = settlementsRes.data;
       setSettlements(Array.isArray(settlementsData) ? settlementsData : (settlementsData.settlements || settlementsData.data || []));
+      setPendingPaymentAttempt(attemptsRes.data[0] || null);
     } catch (error) {
       console.error('Failed to fetch group data', error);
     } finally {
@@ -1341,7 +1346,7 @@ const GroupDetails = () => {
     const first = guestSuggested[0];
 
     setSettleError('');
-    setUpiPaymentFired(false);
+    setPaymentAttempt(null);
     setSettleForm({
       from_user_id: guestBalanceEntry.user.id,
       to_user_id: first?.to.id || '',
@@ -1561,13 +1566,17 @@ const GroupDetails = () => {
   };
 
   const openSettleModal = () => {
+    if (pendingPaymentAttempt) {
+      resumePaymentAttempt(pendingPaymentAttempt);
+      return;
+    }
     if (isArchived) return;
     // Use the backend's first suggested settlement for the current user
     if (currentUserSettlementSuggestions.length === 0) return;
 
     const first = currentUserSettlementSuggestions[0];
     setSettleError('');
-    setUpiPaymentFired(false);
+    setPaymentAttempt(null);
     setSettleForm({
       from_user_id: null,
       to_user_id: first.to.id,
@@ -1582,7 +1591,7 @@ const GroupDetails = () => {
     const nextMax = settleForm.from_user_id
       ? maxGuestPayableToUser(settleForm.from_user_id, recipientId)
       : maxPayableToUser(recipientId);
-    setUpiPaymentFired(false);
+    setPaymentAttempt(null);
     setSettleForm((prev) => ({
       ...prev,
       to_user_id: recipientId,
@@ -1601,7 +1610,29 @@ const GroupDetails = () => {
     return `upi://pay?${params.toString()}`;
   };
 
-  const handleOpenUpiApp = () => {
+  const resumePaymentAttempt = (attempt) => {
+    setPaymentAttempt(attempt);
+    setSettleForm({
+      from_user_id: null,
+      to_user_id: attempt.to_user.id,
+      amount: Number(attempt.amount).toFixed(2),
+      date: attempt.date,
+      note: attempt.note || ''
+    });
+    setSettleError('');
+    setShowSettleModal(true);
+  };
+
+  const handleOpenUpiApp = async () => {
+    if (paymentRequestInFlightRef.current) return;
+    if (pendingPaymentAttempt) {
+      resumePaymentAttempt(pendingPaymentAttempt);
+      return;
+    }
+    if (!isValidISODate(settleForm.date)) {
+      setSettleError('Please enter a valid date in DD/MM/YYYY format');
+      return;
+    }
     // Find recipient from the backend's suggested settlements (has UPI ID)
     const suggestion = suggestedSettlements.find(s =>
       s.from.id === user.id && s.to.id === settleForm.to_user_id
@@ -1609,18 +1640,63 @@ const GroupDetails = () => {
     const recipientUpiId = suggestion?.to?.upi_id;
     const recipientName = suggestion?.to?.name;
     if (!recipientUpiId) return;
-    const link = buildUpiLink(
-      recipientUpiId,
-      settleForm.amount,
-      settleForm.note,
-      recipientName
-    );
-    window.location.href = link;
-    setTimeout(() => setUpiPaymentFired(true), 1200);
+    paymentRequestInFlightRef.current = true;
+    setSettlingPayment(true);
+    setSettleError('');
+    try {
+      const response = await api.post(`/groups/${id}/settlement_attempts`, {
+        payment_attempt: {
+          to_user_id: settleForm.to_user_id,
+          amount: Number(settleForm.amount).toFixed(2),
+          date: settleForm.date,
+          note: settleForm.note
+        }
+      });
+      const attempt = response.data;
+      setPendingPaymentAttempt(attempt);
+      resumePaymentAttempt(attempt);
+      // Save the attempt before handing control to an external app. Returning
+      // here (or reloading) can only resume recording this payment.
+      window.location.href = buildUpiLink(recipientUpiId, attempt.amount, attempt.note, recipientName);
+    } catch (error) {
+      const existing = error.response?.data?.payment_attempt;
+      if (existing) {
+        setPendingPaymentAttempt(existing);
+        resumePaymentAttempt(existing);
+      }
+      const errors = error.response?.data?.errors;
+      setSettleError(errors?.join(', ') || 'Could not prepare payment. Review any pending payment before trying again.');
+      fetchGroupData();
+    } finally {
+      paymentRequestInFlightRef.current = false;
+      setSettlingPayment(false);
+    }
+  };
+
+  const cancelPaymentAttempt = async () => {
+    if (!paymentAttempt || paymentRequestInFlightRef.current) return;
+    if (!window.confirm('Only continue if you checked your UPI app and no money was debited. If the transfer is pending or its result is unknown, keep this payment pending. No money was sent?')) return;
+
+    paymentRequestInFlightRef.current = true;
+    setSettlingPayment(true);
+    try {
+      await api.delete(`/groups/${id}/settlement_attempts/${paymentAttempt.id}`);
+      setPaymentAttempt(null);
+      setPendingPaymentAttempt(null);
+      setShowSettleModal(false);
+      setSettleError('');
+      fetchGroupData();
+    } catch (error) {
+      setSettleError(error.response?.data?.errors?.join(', ') || 'Could not update this payment. Keep it pending and try again.');
+    } finally {
+      paymentRequestInFlightRef.current = false;
+      setSettlingPayment(false);
+    }
   };
 
   const handleSettlePayment = async (e) => {
     e.preventDefault();
+    if (paymentRequestInFlightRef.current) return;
     const recipientId = settleForm.to_user_id;
     const fromUserId = settleForm.from_user_id || null; // null = current user
     const amount = parseFloat(settleForm.amount || 0);
@@ -1642,7 +1718,7 @@ const GroupDetails = () => {
       return;
     }
 
-    if (amount > maxAmount + 0.001) {
+    if (!paymentAttempt && amount > maxAmount + 0.001) {
       setSettleError(`Amount cannot exceed ${currencySym}${maxAmount.toFixed(2)}`);
       return;
     }
@@ -1652,10 +1728,11 @@ const GroupDetails = () => {
     }
 
     try {
+      paymentRequestInFlightRef.current = true;
       setSettlingPayment(true);
       setSettleError('');
       await api.post(`/groups/${id}/settlements`, {
-        settlement: {
+        settlement: paymentAttempt ? { payment_attempt_id: paymentAttempt.id } : {
           to_user_id: recipientId,
           ...(fromUserId ? { from_user_id: fromUserId } : {}),
           amount: amount.toFixed(2),
@@ -1664,14 +1741,20 @@ const GroupDetails = () => {
         }
       });
 
+      if (paymentAttempt) {
+        setPendingPaymentAttempt(null);
+        setPaymentAttempt(null);
+      }
       setShowSettleModal(false);
       fetchGroupData();
     } catch (error) {
       const serverErrors = error.response?.data?.errors;
-      setSettleError(
-        Array.isArray(serverErrors) ? serverErrors.join(', ') : (error.response?.data?.error || 'Failed to record settlement')
-      );
+      const message = Array.isArray(serverErrors) ? serverErrors.join(', ') : (error.response?.data?.error || 'Failed to record settlement');
+      setSettleError(paymentAttempt
+        ? `${message}. Check your UPI transaction. If already paid, retry recording here; do not send another payment.`
+        : message);
     } finally {
+      paymentRequestInFlightRef.current = false;
       setSettlingPayment(false);
     }
   };
@@ -1739,6 +1822,22 @@ const GroupDetails = () => {
             <strong>This group is archived.</strong>
             <p className="text-secondary">Expenses, settlements, invites, and member changes are read-only until the owner restores it.</p>
           </div>
+        </div>
+      )}
+
+      {pendingPaymentAttempt && (
+        <div className="glass-panel pending-payment-banner" role="status">
+          <div>
+            <strong>Review your pending UPI payment</strong>
+            <p className="text-secondary">
+              {currencySym}{Number(pendingPaymentAttempt.amount).toFixed(2)} to {pendingPaymentAttempt.to_user.name}.
+              {' '}Check your UPI transaction before paying again.
+            </p>
+          </div>
+          <button type="button" className="btn btn-secondary" disabled={settlingPayment}
+            onClick={() => resumePaymentAttempt(pendingPaymentAttempt)}>
+            Review payment
+          </button>
         </div>
       )}
 
@@ -2461,6 +2560,7 @@ const GroupDetails = () => {
                       type="radio"
                       name="settlement_mode"
                       value="simplified"
+                      disabled={!group.simplify_debts}
                       checked={groupSettingsForm.simplify_debts}
                       onChange={() => setGroupSettingsForm((prev) => ({ ...prev, simplify_debts: true }))}
                     />
@@ -2468,7 +2568,9 @@ const GroupDetails = () => {
                     <span className="settlement-mode-copy">
                       <strong>Simplify debts</strong>
                       <span>Reduces transfers by routing payments using everyone’s net balance.</span>
-                      <small>The recipient may differ from the person who paid the expense.</small>
+                      <small>{group.simplify_debts
+                        ? 'The recipient may differ from the person who paid the expense.'
+                        : 'Temporarily unavailable for new groups.'}</small>
                     </span>
                     {groupSettingsForm.simplify_debts && (
                       <span className="settlement-mode-selected">✓ Selected</span>
@@ -3041,7 +3143,7 @@ const GroupDetails = () => {
 
         return (
           <div className="modal-overlay">
-            <div className="form-modal-card glass-panel animate-fade-in modal-card">
+            <div className={`form-modal-card glass-panel animate-fade-in modal-card${paymentAttempt ? ' payment-attempt-modal' : ''}`}>
 
               {/* ── Header ── */}
               <div className="form-modal-header">
@@ -3055,9 +3157,11 @@ const GroupDetails = () => {
                     </>
                   ) : (
                     <>
-                      <h3 className="form-modal-title">Settle Up</h3>
+                      <h3 className="form-modal-title">{paymentAttempt ? 'Review UPI Payment' : 'Settle Up'}</h3>
                       <p className="settle-modal-subtitle">
-                        You have {currencySym}{outstandingPaymentTotal.toFixed(2)} remaining to pay — choose who you paid.
+                        {paymentAttempt
+                          ? 'Check the original transaction in your UPI app, then record its result.'
+                          : `You have ${currencySym}${outstandingPaymentTotal.toFixed(2)} remaining to pay — choose who you paid.`}
                       </p>
                     </>
                   )}
@@ -3081,6 +3185,14 @@ const GroupDetails = () => {
 
               <form onSubmit={handleSettlePayment} className="form-modal-body">
 
+                {paymentAttempt ? (
+                  <div className="payment-attempt-summary">
+                    <strong>{currencySym}{Number(paymentAttempt.amount).toFixed(2)} to {paymentAttempt.to_user.name}</strong>
+                    <span className="text-secondary">{formatISODateForUI(paymentAttempt.date)}</span>
+                    {paymentAttempt.note && <p>{paymentAttempt.note}</p>}
+                  </div>
+                ) : (
+                  <>
                 {/* Pay To */}
                 <div className="form-group settle-form-group">
                   <label>Pay To</label>
@@ -3088,7 +3200,7 @@ const GroupDetails = () => {
                     value={settleForm.to_user_id}
                     options={activeRecipientOptions}
                     onChange={(nextValue) => updateSettleRecipient(nextValue)}
-                    disabled={upiPaymentFired}
+                    disabled={upiPaymentFired || settlingPayment}
                   />
                 </div>
 
@@ -3102,11 +3214,13 @@ const GroupDetails = () => {
                       min="0.01"
                       step="0.01"
                       value={settleForm.amount}
-                      disabled={upiPaymentFired}
+                      disabled={upiPaymentFired || settlingPayment}
                       onChange={(e) => setSettleForm((prev) => ({ ...prev, amount: e.target.value }))}
                     />
                     <span className="settle-max-hint">
-                      Max {currencySym}{activeSettleRecipientMaxAmount.toFixed(2)}
+                      {paymentAttempt
+                        ? 'Amount saved for this payment'
+                        : `Max ${currencySym}${activeSettleRecipientMaxAmount.toFixed(2)}`}
                     </span>
                   </div>
                   <div className="form-group settle-form-group" style={{ flex: 1 }}>
@@ -3114,7 +3228,7 @@ const GroupDetails = () => {
                     <CustomDateInput
                       required
                       value={settleForm.date}
-                      disabled={upiPaymentFired}
+                      disabled={upiPaymentFired || settlingPayment}
                       onChange={(nextDate) => setSettleForm((prev) => ({ ...prev, date: nextDate }))}
                     />
                   </div>
@@ -3146,7 +3260,7 @@ const GroupDetails = () => {
                       onClick={handleOpenUpiApp}
                     >
                       <span className="upi-pay-icon">⚡</span>
-                      Pay {currencySym}{amountValid ? amountNum.toFixed(2) : '—'} via UPI App
+                      {settlingPayment ? 'Preparing payment…' : `Pay ${currencySym}${amountValid ? amountNum.toFixed(2) : '—'} via UPI App`}
                     </button>
                     <p className="upi-hint">
                       Opens GPay, PhonePe, Paytm or any UPI app pre-filled. Come back and confirm after paying.
@@ -3172,20 +3286,23 @@ const GroupDetails = () => {
                   <textarea
                     rows={2}
                     value={settleForm.note}
-                    disabled={upiPaymentFired}
+                    disabled={upiPaymentFired || settlingPayment}
                     onChange={(e) => setSettleForm((prev) => ({ ...prev, note: e.target.value }))}
                     placeholder="e.g. GPay ref #12345, cash handover…"
                   />
                 </div>
+                  </>
+                )}
 
                 {/* Post-UPI confirm panel */}
                 {upiPaymentFired && (
                   <div className="upi-confirm-block animate-fade-in">
-                    <div className="upi-confirm-icon">✅</div>
+                    <div className="upi-confirm-icon">↗</div>
                     <p className="upi-confirm-title">Did your UPI payment go through?</p>
                     <p className="upi-confirm-body">
-                      If successful, click <strong>Confirm & Record</strong> to mark it settled.
-                      If something went wrong, click <strong>Go Back</strong>.
+                      If successful, click <strong>Confirm & Record</strong>. This only saves the payment in TripSplit.
+                      {' '}If the result is pending or unknown, choose <strong>Check Later</strong> and check your UPI app.
+                      {' '}Do not send another payment while checking this one.
                     </p>
                   </div>
                 )}
@@ -3210,7 +3327,7 @@ const GroupDetails = () => {
                           if (settlingPayment) return;
                           setShowSettleModal(false);
                           setSettleError('');
-                          setUpiPaymentFired(false);
+                          setPaymentAttempt(null);
                         }}
                         disabled={settlingPayment}
                       >
@@ -3226,16 +3343,20 @@ const GroupDetails = () => {
                       >
                         {settlingPayment ? 'Recording…' : 'Confirm & Record'}
                       </button>
+                      <button type="button" className="btn btn-secondary"
+                        onClick={cancelPaymentAttempt} disabled={settlingPayment}>
+                        No Money Was Sent
+                      </button>
                       <button
                         type="button"
                         className="btn btn-ghost"
                         onClick={() => {
-                          setUpiPaymentFired(false);
+                          setShowSettleModal(false);
                           setSettleError('');
                         }}
                         disabled={settlingPayment}
                       >
-                        Go Back
+                        Check Later
                       </button>
                     </>
                   )}

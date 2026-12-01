@@ -3478,6 +3478,26 @@ body:has(.create-group-dialog[open]) {
   line-height: 1.1;
 }
 
+.payment-attempt-modal {
+  max-height: calc(100dvh - 2rem);
+}
+
+.payment-attempt-modal .form-modal-header {
+  flex-shrink: 0;
+}
+
+.payment-attempt-modal .form-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.payment-attempt-summary {
+  display: grid;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
 /* Form group inside settle modal — no extra bottom margin */
 .settle-form-group {
   margin-bottom: 0 !important;
@@ -3524,7 +3544,29 @@ body:has(.create-group-dialog[open]) {
   margin-top: -0.15rem;
 }
 
+/* Action buttons bar */
+.payment-attempt-modal .form-modal-actions {
+  flex-wrap: wrap;
+}
+
+.payment-attempt-modal .form-modal-actions > .btn {
+  min-width: 9rem;
+}
+
 /* ── UPI Payment Block ─────────────────────────────────────── */
+.pending-payment-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+.pending-payment-banner p {
+  margin: 0.4rem 0 0;
+}
+
 .upi-block {
   border-radius: var(--radius-card);
   padding: var(--space-4) 1.1rem;

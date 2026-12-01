@@ -74,10 +74,24 @@ Main resources:
 - `groups`
 - nested `expenses`
 - nested `settlements`
+- nested `settlement_attempts` (prepare, resume, or cancel an external UPI payment)
 - nested `invites` (create/list/revoke invite links)
 - `GET /api/v1/invites/:token`
 - `POST /api/v1/invites/:token/accept`
 - `GET /api/v1/groups/:group_id/balances`
+
+## UPI payment attempts
+
+Run `bin/rails db:migrate` when updating an existing checkout. UPI attempts require the `settlement_attempts` table.
+
+The frontend saves a pending attempt before opening the UPI app. Only one pending attempt is allowed per payer and group. It survives refreshes and can be reviewed from another tab or device.
+
+- `POST /api/v1/groups/:group_id/settlement_attempts` accepts `payment_attempt: { to_user_id, amount, date, note }`. It validates the current payable amount and returns `201`. If an attempt is already pending, it returns `409` with `payment_attempt` for recovery; the client must resume it without reopening UPI.
+- `GET /api/v1/groups/:group_id/settlement_attempts` returns the current user's pending attempts in that group.
+- `POST /api/v1/groups/:group_id/settlements` with `settlement: { payment_attempt_id }` records the saved details under the group lock. The first success returns `201`; retries return the same settlement with `200`, including after the group was archived. The saved attempt ID provides idempotency for this flow.
+- `DELETE /api/v1/groups/:group_id/settlement_attempts/:id` marks an unresolved attempt cancelled after the user confirms no money was sent. Recorded attempts cannot be cancelled. A pending or unknown UPI result should be kept for later review.
+
+If recording fails, retry recording the same attempt after checking the original UPI transaction. Starting another transfer may send money twice. A changed payable balance leaves the attempt pending for manual reconciliation. TripSplit does not receive verified bank payment status or reverse external transfers. Ordinary manual settlement requests without an attempt ID retain their existing behavior.
 
 ## Automated tests
 

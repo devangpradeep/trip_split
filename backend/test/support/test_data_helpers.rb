@@ -3,9 +3,10 @@
 module TestDataHelpers
   DEFAULT_PASSWORD = 'Password123!'
 
-  def create_user(name:, email: nil, guest: false, password: DEFAULT_PASSWORD)
+  def create_user(name:, email: nil, guest: false, password: DEFAULT_PASSWORD, phone: nil)
     email ||= "#{name.parameterize}-#{SecureRandom.hex(4)}@example.com"
-    attributes = { name: name, email: email, is_guest: guest }
+    phone ||= format('9%09d', SecureRandom.random_number(1_000_000_000)) unless guest
+    attributes = { name: name, email: email, phone: phone, is_guest: guest }
     attributes.merge!(password: password, password_confirmation: password) unless guest
     User.create!(attributes)
   end
