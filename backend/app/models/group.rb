@@ -9,6 +9,7 @@ class Group < ApplicationRecord
   has_many :expenses, dependent: :destroy
   has_many :settlement_attempts, dependent: :destroy
   has_many :settlements, dependent: :destroy
+  has_many :notifications, dependent: :nullify
 
   attribute :currency, :string, default: 'INR'
 

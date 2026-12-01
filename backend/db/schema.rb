@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_29_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -130,6 +130,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_29_090000) do
     t.string "url"
     t.uuid "user_id", null: false
     t.index ["actor_id"], name: "index_notifications_on_actor_id"
+    t.index ["group_id", "actor_id", "user_id", "created_at"], name: "index_notifications_on_payment_reminder_cooldown", where: "((event_type)::text = 'payment_reminder'::text)"
     t.index ["group_id"], name: "index_notifications_on_group_id"
     t.index ["notifiable_type", "notifiable_id"], name: "index_notifications_on_notifiable"
     t.index ["user_id", "read_at", "created_at"], name: "index_notifications_on_user_id_and_read_at_and_created_at"
@@ -199,6 +200,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_29_090000) do
     t.boolean "notify_expense_deleted", default: true, null: false
     t.boolean "notify_expense_updated", default: true, null: false
     t.boolean "notify_group_member_added", default: true, null: false
+    t.boolean "notify_payment_reminder", default: true, null: false
     t.boolean "notify_settlement_created", default: true, null: false
     t.boolean "notify_settlement_deleted", default: true, null: false
     t.string "phone"

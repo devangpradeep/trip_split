@@ -592,7 +592,8 @@ body.app-installed {
 }
 
 .modal-overlay,
-.create-group-dialog::backdrop {
+.create-group-dialog::backdrop,
+.create-expense-dialog::backdrop {
   background: var(--overlay);
   -webkit-backdrop-filter: var(--blur-overlay);
   backdrop-filter: var(--blur-overlay);
@@ -1961,8 +1962,171 @@ body.app-installed {
   display: none;
 }
 
-body:has(.create-group-dialog[open]) {
+body:has(.create-group-dialog[open]),
+body:has(.create-expense-dialog[open]),
+body:has(.receipt-lightbox-dialog[open]) {
   overflow: hidden;
+}
+
+.create-expense-dialog {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: 760px;
+  max-height: calc(100dvh - 2 * var(--space-4));
+  margin: auto;
+  color: inherit;
+  overflow: clip;
+}
+
+.create-expense-dialog:not([open]) {
+  display: none;
+}
+
+.create-expense-dialog > .form-modal-header {
+  flex-shrink: 0;
+  padding: var(--space-4) 1.75rem;
+}
+
+.create-expense-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.create-expense-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.create-expense-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.create-expense-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4);
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.create-expense-fields .form-group {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.create-expense-fields .custom-select-trigger {
+  gap: var(--space-2);
+}
+
+.create-expense-fields .custom-select-trigger > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.create-expense-fields .custom-select-caret {
+  flex-shrink: 0;
+}
+
+.create-expense-fields .custom-date-calendar {
+  right: 0;
+  left: auto;
+}
+
+.create-expense-fields .expense-description-row {
+  display: contents;
+}
+
+.create-expense-fields .expense-description-row > .form-group:first-child,
+.create-expense-fields > .expense-form-details-row,
+.create-expense-fields > .expense-splits-section,
+.create-expense-fields > .create-expense-split-total,
+.create-expense-fields > .error-text,
+.create-expense-fields > .receipt-upload-section {
+  grid-column: 1 / -1;
+}
+
+.create-expense-fields .expense-form-details-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 0;
+}
+
+.create-expense-fields .expense-splits-section,
+.create-expense-fields .receipt-upload-section {
+  margin-top: 0;
+}
+
+.create-expense-participants {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.create-expense-participants.equal-splits {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.create-expense-participants .split-row {
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.create-expense-participants .split-member-name {
+  overflow-wrap: anywhere;
+}
+
+.create-expense-participants .split-auto-value {
+  min-width: 0;
+}
+
+.create-expense-participants.equal-splits .split-row {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.create-expense-participants.equal-splits .split-auto-value {
+  display: none;
+}
+
+.create-expense-actions {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-4) 1.75rem;
+  border-top: var(--border-width) solid var(--surface-border);
+}
+
+@media (max-width: 560px) {
+  .create-expense-dialog {
+    width: calc(100% - var(--space-4));
+    max-height: calc(100dvh - var(--space-4));
+  }
+
+  .create-expense-dialog > .form-modal-header,
+  .create-expense-fields,
+  .create-expense-actions {
+    padding: var(--space-4);
+  }
+
+  .create-expense-fields .expense-form-details-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .create-expense-fields .expense-form-details-row > .form-group:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 360px) {
+  .create-expense-fields .expense-form-details-row,
+  .create-expense-participants.equal-splits {
+    grid-template-columns: 1fr;
+  }
 }
 
 .create-group-form {
@@ -2461,6 +2625,30 @@ body:has(.create-group-dialog[open]) {
   padding: 0.38rem 0.7rem;
   font-size: 0.8rem;
   white-space: nowrap;
+}
+
+.balance-reminder-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+
+.balance-reminder-action > span {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.balance-remind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.payment-reminder-notice {
+  margin-bottom: var(--space-3);
+  font-size: 0.85rem;
+  line-height: 1.5;
 }
 
 .balance-breakdown {
@@ -2973,16 +3161,19 @@ body:has(.create-group-dialog[open]) {
 }
 
 /* Receipt lightbox */
-.receipt-lightbox-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
+.receipt-lightbox-dialog {
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: var(--space-4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.receipt-lightbox-dialog::backdrop {
   background: var(--lightbox-scrim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-  animation: fadeIn 0.2s ease;
 }
 
 .receipt-lightbox-content {
@@ -3775,7 +3966,7 @@ textarea::placeholder {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
-  .receipt-lightbox-overlay {
+  .receipt-lightbox-dialog {
     animation: none;
   }
 

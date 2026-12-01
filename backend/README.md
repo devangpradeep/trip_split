@@ -75,6 +75,7 @@ Main resources:
 - nested `expenses`
 - nested `settlements`
 - nested `settlement_attempts` (prepare, resume, or cancel an external UPI payment)
+- nested `payment_reminders` (send a reminder for an outstanding payment)
 - nested `invites` (create/list/revoke invite links)
 - `GET /api/v1/invites/:token`
 - `POST /api/v1/invites/:token/accept`
@@ -92,6 +93,14 @@ The frontend saves a pending attempt before opening the UPI app. Only one pendin
 - `DELETE /api/v1/groups/:group_id/settlement_attempts/:id` marks an unresolved attempt cancelled after the user confirms no money was sent. Recorded attempts cannot be cancelled. A pending or unknown UPI result should be kept for later review.
 
 If recording fails, retry recording the same attempt after checking the original UPI transaction. Starting another transfer may send money twice. A changed payable balance leaves the attempt pending for manual reconciliation. TripSplit does not receive verified bank payment status or reverse external transfers. Ordinary manual settlement requests without an attempt ID retain their existing behavior.
+
+## Payment reminders
+
+Run `bin/rails db:migrate` after updating an existing checkout. A creditor can send `POST /api/v1/groups/:group_id/payment_reminders` with `payment_reminder: { to_user_id }` to remind a registered group member who currently owes them money. The amount is calculated on the server using the group's settlement method; sending a reminder does not change balances or record a payment.
+
+Reminders appear in the debtor's notification feed and use existing device push delivery when configured. A payer can turn them off under Profile → Notifications → Payment reminders. Archived groups, guests, unrelated members, and already-settled debts cannot receive reminders through this endpoint.
+
+The cooldown is 24 hours per creditor, debtor, and group. The first request returns `201` and `next_available_at`. Requests during the cooldown return `429`, `Retry-After`, and `next_available_at`; simultaneous requests are serialized under the group lock. Balance suggestions include `reminder.can_send` and `reminder.next_available_at` for payments owed to the current viewer. The saved notification provides cooldown history even after it is read.
 
 ## Automated tests
 

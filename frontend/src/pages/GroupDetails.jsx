@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import api, { groupInvitesApi, groupMembersApi, groupsApi } from '../lib/api';
+import api, { groupInvitesApi, groupMembersApi, groupsApi, paymentRemindersApi } from '../lib/api';
 import { useAuth } from '../contexts/useAuth';
 import {
   ArrowLeft,
@@ -21,7 +21,8 @@ import {
   ChevronDown,
   Mail,
   Phone,
-  Search
+  Search,
+  Bell
 } from 'lucide-react';
 import CustomSelect from '../components/CustomSelect';
 import NotificationBell from '../components/NotificationBell';
@@ -165,13 +166,30 @@ const buildDefaultExpenseForm = (members = [], paidById = '') => ({
   }))
 });
 
-const CustomDateInput = ({ value, onChange, required = false, disabled = false }) => {
+const CustomDateInput = ({ value, onChange, required = false, disabled = false, id, scrollCalendarIntoView = false }) => {
   const [displayValue, setDisplayValue] = useState(formatISODateForUI(value));
   const [open, setOpen] = useState(false);
   const [viewDate, setViewDate] = useState(isoDateToLocalDate(value));
   const rootRef = useRef(null);
+  const calendarRef = useRef(null);
   const selectedISODate = isValidISODate(value) ? value : '';
   const viewMonth = viewDate.getMonth();
+
+  useLayoutEffect(() => {
+    if (!open || !scrollCalendarIntoView) return;
+
+    const container = rootRef.current.closest('.create-expense-scroll');
+    if (!container) return;
+
+    const calendarBounds = calendarRef.current.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    // Scroll only the fields so the dialog heading and actions stay in place.
+    if (calendarBounds.bottom > containerBounds.bottom) {
+      container.scrollTop += calendarBounds.bottom - containerBounds.bottom;
+    } else if (calendarBounds.top < containerBounds.top) {
+      container.scrollTop += calendarBounds.top - containerBounds.top;
+    }
+  }, [open, scrollCalendarIntoView]);
 
   useEffect(() => {
     setDisplayValue(formatISODateForUI(value));
@@ -196,14 +214,15 @@ const CustomDateInput = ({ value, onChange, required = false, disabled = false }
 
   useEffect(() => {
     const handleEscape = (event) => {
-      if (event.key === 'Escape') {
+      if (open && event.key === 'Escape') {
+        event.preventDefault();
         setOpen(false);
       }
     };
 
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, []);
+  }, [open]);
 
   const commitValue = () => {
     const parsedDate = parseUIDateToISO(displayValue);
@@ -237,6 +256,7 @@ const CustomDateInput = ({ value, onChange, required = false, disabled = false }
   return (
     <div ref={rootRef} className="custom-date-input">
       <input
+        id={id}
         type="text"
         className="custom-date-text-input"
         inputMode="numeric"
@@ -266,7 +286,7 @@ const CustomDateInput = ({ value, onChange, required = false, disabled = false }
         <CalendarDays size={16} />
       </button>
       {open && (
-        <div className="custom-date-calendar" role="dialog" aria-label="Choose date">
+        <div ref={calendarRef} className="custom-date-calendar" role="dialog" aria-label="Choose date">
           <div className="custom-date-calendar-header">
             <button type="button" className="custom-date-nav-btn" onClick={() => changeMonth(-1)} aria-label="Previous month">
               <ChevronLeft size={17} />
@@ -347,6 +367,9 @@ const GroupDetails = () => {
   const [deleteGroupConfirmInput, setDeleteGroupConfirmInput] = useState('');
   
   const [showAddExpense, setShowAddExpense] = useState(false);
+  const createExpenseDialogRef = useRef(null);
+  const addExpenseButtonRef = useRef(null);
+  const createExpenseErrorRef = useRef(null);
   const [creatingExpense, setCreatingExpense] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteExpiresHours, setInviteExpiresHours] = useState('48');
@@ -408,13 +431,44 @@ const GroupDetails = () => {
   const [receiptFile, setReceiptFile] = useState(null);
   const [editReceiptFile, setEditReceiptFile] = useState(null);
   const [receiptLightbox, setReceiptLightbox] = useState(null);
+  const receiptLightboxDialogRef = useRef(null);
   const receiptInputRef = useRef(null);
   const editReceiptInputRef = useRef(null);
   const expenseCreationInFlightRef = useRef(false);
   const [settlements, setSettlements] = useState([]);
   const [showSettlementHistory, setShowSettlementHistory] = useState(false);
   const [expandedBalanceId, setExpandedBalanceId] = useState(null);
+  const [remindingUsers, setRemindingUsers] = useState([]);
+  const [reminderNotice, setReminderNotice] = useState(null);
+  const reminderRequestsRef = useRef(new Set());
+  const reminderGroupRef = useRef(id);
   const groupDataFetchInFlightRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!showAddExpense) return;
+
+    const dialog = createExpenseDialogRef.current;
+    // Match Create Group: focus the heading without opening the phone keyboard.
+    dialog.querySelector('#create-expense-title').autofocus = true;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [showAddExpense]);
+
+  useLayoutEffect(() => {
+    if (!receiptLightbox) return;
+
+    const dialog = receiptLightboxDialogRef.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [receiptLightbox]);
+
+  useEffect(() => {
+    if (showAddExpense && addExpenseError) createExpenseErrorRef.current?.focus();
+  }, [showAddExpense, addExpenseError]);
+
+  useEffect(() => {
+    reminderGroupRef.current = id;
+  }, [id]);
 
   const fetchGroupData = useCallback(async () => {
     if (groupDataFetchInFlightRef.current) return;
@@ -670,16 +724,23 @@ const GroupDetails = () => {
     });
   };
 
-  const toggleAddExpensePanel = () => {
-    if (showAddExpense) {
-      setShowAddExpense(false);
-      setAddExpenseError('');
-      return;
-    }
-
+  const openAddExpenseDialog = (event) => {
+    if (isArchived) return;
+    event.currentTarget.focus({ preventScroll: true });
     setAddExpenseError('');
+    setReceiptFile(null);
     setExpenseForm(buildDefaultExpenseForm(group?.members || [], user.id));
     setShowAddExpense(true);
+  };
+
+  const closeAddExpenseDialog = () => {
+    if (expenseCreationInFlightRef.current) return;
+
+    createExpenseDialogRef.current?.close();
+    addExpenseButtonRef.current?.focus({ preventScroll: true });
+    setShowAddExpense(false);
+    setAddExpenseError('');
+    setReceiptFile(null);
   };
 
   const fetchInvites = useCallback(async () => {
@@ -1357,6 +1418,45 @@ const GroupDetails = () => {
     setShowSettleModal(true);
   };
 
+  const sendPaymentReminder = async (debtor) => {
+    const requestKey = `${id}:${debtor.id}`;
+    if (reminderRequestsRef.current.has(requestKey)) return;
+
+    reminderRequestsRef.current.add(requestKey);
+    setRemindingUsers((previous) => [...previous, requestKey]);
+    setReminderNotice(null);
+    try {
+      const response = await paymentRemindersApi.create(id, debtor.id);
+      if (reminderGroupRef.current !== id) return;
+
+      setSuggestedSettlements((previous) => previous.map((settlement) => (
+        settlement.from.id === debtor.id && settlement.to.id === user.id
+          ? { ...settlement, reminder: { can_send: false, next_available_at: response.data.next_available_at } }
+          : settlement
+      )));
+      setReminderNotice({ groupId: id, type: 'success', text: `Payment reminder sent to ${debtor.name}.` });
+    } catch (error) {
+      if (reminderGroupRef.current !== id) return;
+      const nextAvailableAt = error.response?.data?.next_available_at;
+      if (nextAvailableAt) {
+        setSuggestedSettlements((previous) => previous.map((settlement) => (
+          settlement.from.id === debtor.id && settlement.to.id === user.id
+            ? { ...settlement, reminder: { can_send: false, next_available_at: nextAvailableAt } }
+            : settlement
+        )));
+      }
+      setReminderNotice({
+        groupId: id,
+        type: 'error',
+        text: serverErrorMessage(error, 'Could not send the reminder. Check your connection and try again.')
+      });
+      fetchGroupData();
+    } finally {
+      reminderRequestsRef.current.delete(requestKey);
+      setRemindingUsers((previous) => previous.filter((key) => key !== requestKey));
+    }
+  };
+
   const renderBalanceCard = (balanceData) => {
     const isCurrentUser = balanceData.user.id === user.id;
     const isGuest = balanceData.user.is_guest;
@@ -1371,6 +1471,15 @@ const GroupDetails = () => {
     const transferCount = outgoingSuggestions.length + incomingSuggestions.length;
     const canShowBreakdown = !group.simplify_debts && transferCount > 0;
     const isBreakdownOpen = expandedBalanceId === balanceData.user.id;
+    const paymentToYou = outgoingSuggestions.find((settlement) => settlement.to.id === user.id);
+    const reminder = paymentToYou?.reminder;
+    const sendingReminder = remindingUsers.includes(`${id}:${balanceData.user.id}`);
+    const reminderInCooldown = reminder?.next_available_at && new Date(reminder.next_available_at) > new Date();
+    const reminderTitle = reminderInCooldown
+      ? `You can remind ${balanceData.user.name} again after ${new Date(reminder.next_available_at).toLocaleString()}`
+      : reminder?.can_send
+        ? `Remind ${balanceData.user.name} to pay ${currencySym}${paymentToYou.amount.toFixed(2)}`
+        : `Payment reminders are unavailable for ${balanceData.user.name}`;
 
     let statusClass = 'text-secondary';
     let statusText = 'Settled up';
@@ -1419,6 +1528,19 @@ const GroupDetails = () => {
           </div>
 
           <div className="balance-card-actions">
+            {paymentToYou && !isCurrentUser && !isGuest && !isArchived && (
+              <div className="balance-reminder-action">
+                <span>{currencySym}{paymentToYou.amount.toFixed(2)} to you</span>
+                <button type="button" className="btn btn-secondary balance-settle-btn balance-remind-btn"
+                  disabled={sendingReminder || !reminder?.can_send}
+                  title={reminderTitle}
+                  aria-label={sendingReminder ? `Sending reminder to ${balanceData.user.name}` : reminderTitle}
+                  onClick={() => sendPaymentReminder(balanceData.user)}>
+                  <Bell size={14} />
+                  {sendingReminder ? 'Sending…' : reminderInCooldown ? 'Reminded' : reminder?.can_send ? 'Remind' : 'Reminders off'}
+                </button>
+              </div>
+            )}
             {outgoingTotal > 0.01 && isCurrentUser && group?.status !== 'archived' && !group?.archived_at && (
               <button
                 className="btn btn-secondary balance-settle-btn"
@@ -1865,27 +1987,27 @@ const GroupDetails = () => {
         </button>
       </div>
 
-      <div className="group-details-layout">
-        {/* Left Column - Expenses */}
-        <div className={`flex flex-col gap-4 group-section ${mobileSection === 'expenses' ? 'active' : ''}`}>
-          <div className="group-details-expense-header">
-            <h2 className="text-2xl font-bold">Expenses</h2>
-            <div className="group-details-expense-actions">
-              <button
-                className="btn btn-primary"
-                onClick={toggleAddExpensePanel}
-                disabled={isArchived}
-                title={isArchived ? 'Restore this group before adding expenses' : 'Add expense'}
-              >
-                <Plus size={18} /> Add Expense
-              </button>
-            </div>
+      {showAddExpense && (
+        <dialog
+          ref={createExpenseDialogRef}
+          className="glass-panel animate-fade-in modal-card form-modal-card create-expense-dialog"
+          aria-labelledby="create-expense-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            closeAddExpenseDialog();
+          }}
+        >
+          <div className="form-modal-header">
+            <h3 id="create-expense-title" className="form-modal-title" tabIndex={-1}>Add New Expense</h3>
+            <button type="button" className="btn btn-ghost create-expense-close"
+              aria-label="Close new expense" onClick={closeAddExpenseDialog} disabled={creatingExpense}>
+              <X size={20} />
+            </button>
           </div>
-
-          {showAddExpense && (
-            <div className="glass-panel animate-fade-in">
-              <h3 style={{ marginBottom: '1rem' }}>Add New Expense</h3>
-              <form onSubmit={handleAddExpense} className="flex flex-col expense-form-panel">
+          <div className="form-modal-divider" />
+          <form onSubmit={handleAddExpense} className="create-expense-form" aria-busy={creatingExpense}>
+            <div className="create-expense-scroll">
+              <fieldset disabled={creatingExpense} className="form-modal-body create-expense-fields">
                 <ExpenseDescriptionField
                   description={expenseForm.description}
                   onDescriptionChange={(description) => setExpenseForm((prev) => ({ ...prev, description }))}
@@ -1895,8 +2017,9 @@ const GroupDetails = () => {
                   placeholder="e.g. Dinner at Cafe"
                 />
                 <div className="form-group expense-paid-by-field" style={{ marginBottom: 0 }}>
-                  <label>Who paid?</label>
+                  <label id="create-expense-payer-label">Who paid?</label>
                   <CustomSelect
+                    labelId="create-expense-payer-label"
                     value={expenseForm.paid_by_id || user.id}
                     options={payerOptions}
                     onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, paid_by_id: nextValue }))}
@@ -1904,8 +2027,9 @@ const GroupDetails = () => {
                 </div>
                 <div className="expense-form-fields-row expense-form-details-row">
                   <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                    <label>Amount ({group.currency})</label>
+                    <label htmlFor="create-expense-amount">Amount ({group.currency})</label>
                     <input
+                      id="create-expense-amount"
                       required
                       type="number"
                       step="0.01"
@@ -1916,16 +2040,19 @@ const GroupDetails = () => {
                     />
                   </div>
                   <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                    <label>Date</label>
+                    <label htmlFor="create-expense-date">Date</label>
                     <CustomDateInput
+                      id="create-expense-date"
                       required
+                      scrollCalendarIntoView
                       value={expenseForm.date}
                       onChange={(nextDate) => setExpenseForm((prev) => ({ ...prev, date: nextDate }))}
                     />
                   </div>
                   <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                    <label>Split Type</label>
+                    <label id="create-expense-split-label">Split Type</label>
                     <CustomSelect
+                      labelId="create-expense-split-label"
                       value={expenseForm.split_type}
                       options={splitTypeOptions}
                       onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, split_type: nextValue }))}
@@ -1937,11 +2064,12 @@ const GroupDetails = () => {
                   <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.6rem' }}>
                     Choose participants and split values:
                   </div>
-                  <div className="flex flex-col gap-2">
+                  <div className={`create-expense-participants ${expenseForm.split_type === 'equal' ? 'equal-splits' : ''}`}>
                     {expenseForm.splits.map((split) => (
                       <div key={split.user_id} className="split-row">
                         <input
                           className="split-check"
+                          aria-label={`Include ${split.user_id === user.id ? 'You' : split.name}`}
                           type="checkbox"
                           checked={split.included}
                           onChange={(e) => toggleAddSplitParticipant(split.user_id, e.target.checked)}
@@ -1950,6 +2078,7 @@ const GroupDetails = () => {
                         {expenseForm.split_type !== 'equal' && split.included ? (
                           <input
                             className="split-value-input"
+                            aria-label={`Split ${expenseForm.split_type === 'percentage' ? 'percentage' : 'amount'} for ${split.user_id === user.id ? 'You' : split.name}`}
                             type="number"
                             min="0"
                             step="0.01"
@@ -1972,7 +2101,7 @@ const GroupDetails = () => {
                 </div>
 
                 {expenseForm.split_type !== 'equal' && (
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                  <div className="create-expense-split-total" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                     {expenseForm.split_type === 'percentage'
                       ? `Entered percentage total: ${addEnteredSplitTotal.toFixed(2)}% (must be 100%)`
                       : `Entered amount total: ${currencySym}${addEnteredSplitTotal.toFixed(2)} (must match expense amount)`
@@ -1980,7 +2109,12 @@ const GroupDetails = () => {
                   </div>
                 )}
 
-                {addExpenseError && <div className="error-text" style={{ margin: 0 }}>{addExpenseError}</div>}
+                {addExpenseError && (
+                  <div ref={createExpenseErrorRef} role="alert" tabIndex={-1}
+                    className="error-text" style={{ margin: 0 }}>
+                    {addExpenseError}
+                  </div>
+                )}
 
                 <div className="receipt-upload-section">
                   <input
@@ -2025,31 +2159,48 @@ const GroupDetails = () => {
                   )}
                 </div>
 
-                <div className="flex gap-3" style={{ marginTop: '0.5rem' }}>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ flex: 1 }}
-                    disabled={creatingExpense}
-                  >
-                    {creatingExpense ? 'Saving...' : 'Save'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => {
-                      setShowAddExpense(false);
-                      setAddExpenseError('');
-                      setReceiptFile(null);
-                    }}
-                    disabled={creatingExpense}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+              </fieldset>
             </div>
-          )}
+            <div className="form-modal-actions create-expense-actions">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={creatingExpense}
+              >
+                {creatingExpense ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={closeAddExpenseDialog}
+                disabled={creatingExpense}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
+
+      <div className="group-details-layout">
+        {/* Left Column - Expenses */}
+        <div className={`flex flex-col gap-4 group-section ${mobileSection === 'expenses' ? 'active' : ''}`}>
+          <div className="group-details-expense-header">
+            <h2 className="text-2xl font-bold">Expenses</h2>
+            <div className="group-details-expense-actions">
+              <button
+                ref={addExpenseButtonRef}
+                type="button"
+                className="btn btn-primary"
+                aria-haspopup="dialog"
+                onClick={openAddExpenseDialog}
+                disabled={isArchived}
+                title={isArchived ? 'Restore this group before adding expenses' : 'Add expense'}
+              >
+                <Plus size={18} /> Add Expense
+              </button>
+            </div>
+          </div>
 
           <div className="flex flex-col gap-3 expense-list expense-list-compact">
             {expenses.length === 0 ? (
@@ -2151,6 +2302,12 @@ const GroupDetails = () => {
         <div className="group-side-panels">
           <div className={`group-section ${mobileSection === 'balances' ? 'active' : ''}`}>
             <h2 className="text-2xl font-bold" style={{ marginBottom: '1rem' }}>Balances</h2>
+            {reminderNotice?.groupId === id && (
+              <p className={`payment-reminder-notice ${reminderNotice.type === 'error' ? 'text-danger' : 'text-success'}`}
+                role={reminderNotice.type === 'error' ? 'alert' : 'status'}>
+                {reminderNotice.text}
+              </p>
+            )}
             <div className="flex flex-col gap-3">
               {orderedBalances.map(b => renderBalanceCard(b))}
             </div>
@@ -3369,23 +3526,30 @@ const GroupDetails = () => {
       
       {/* Receipt lightbox modal */}
       {receiptLightbox && (
-        <div
-          className="receipt-lightbox-overlay"
-          onClick={() => setReceiptLightbox(null)}
-          onKeyDown={(e) => { if (e.key === 'Escape') setReceiptLightbox(null); }}
-          tabIndex={-1}
+        <dialog
+          ref={receiptLightboxDialogRef}
+          className="receipt-lightbox-dialog"
+          aria-label="Receipt preview"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setReceiptLightbox(null);
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            setReceiptLightbox(null);
+          }}
         >
           <div className="receipt-lightbox-content" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="receipt-lightbox-close"
+              aria-label="Close receipt preview"
               onClick={() => setReceiptLightbox(null)}
             >
               <X size={20} />
             </button>
             <img src={receiptLightbox} alt="Receipt" className="receipt-lightbox-img" />
           </div>
-        </div>
+        </dialog>
       )}
 
       {/* Styles for dynamic text colors */}
