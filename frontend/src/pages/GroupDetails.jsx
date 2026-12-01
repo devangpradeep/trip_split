@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import api, { groupInvitesApi, groupMembersApi, groupsApi } from '../lib/api';
+import api, { groupInvitesApi, groupMembersApi, groupsApi, paymentRemindersApi } from '../lib/api';
 import { useAuth } from '../contexts/useAuth';
 import {
   ArrowLeft,
@@ -21,7 +21,8 @@ import {
   ChevronDown,
   Mail,
   Phone,
-  Search
+  Search,
+  Bell
 } from 'lucide-react';
 import CustomSelect from '../components/CustomSelect';
 import NotificationBell from '../components/NotificationBell';
@@ -411,7 +412,15 @@ const GroupDetails = () => {
   const [settlements, setSettlements] = useState([]);
   const [showSettlementHistory, setShowSettlementHistory] = useState(false);
   const [expandedBalanceId, setExpandedBalanceId] = useState(null);
+  const [remindingUsers, setRemindingUsers] = useState([]);
+  const [reminderNotice, setReminderNotice] = useState(null);
+  const reminderRequestsRef = useRef(new Set());
+  const reminderGroupRef = useRef(id);
   const groupDataFetchInFlightRef = useRef(false);
+
+  useEffect(() => {
+    reminderGroupRef.current = id;
+  }, [id]);
 
   const fetchGroupData = useCallback(async () => {
     if (groupDataFetchInFlightRef.current) return;
@@ -1352,6 +1361,45 @@ const GroupDetails = () => {
     setShowSettleModal(true);
   };
 
+  const sendPaymentReminder = async (debtor) => {
+    const requestKey = `${id}:${debtor.id}`;
+    if (reminderRequestsRef.current.has(requestKey)) return;
+
+    reminderRequestsRef.current.add(requestKey);
+    setRemindingUsers((previous) => [...previous, requestKey]);
+    setReminderNotice(null);
+    try {
+      const response = await paymentRemindersApi.create(id, debtor.id);
+      if (reminderGroupRef.current !== id) return;
+
+      setSuggestedSettlements((previous) => previous.map((settlement) => (
+        settlement.from.id === debtor.id && settlement.to.id === user.id
+          ? { ...settlement, reminder: { can_send: false, next_available_at: response.data.next_available_at } }
+          : settlement
+      )));
+      setReminderNotice({ groupId: id, type: 'success', text: `Payment reminder sent to ${debtor.name}.` });
+    } catch (error) {
+      if (reminderGroupRef.current !== id) return;
+      const nextAvailableAt = error.response?.data?.next_available_at;
+      if (nextAvailableAt) {
+        setSuggestedSettlements((previous) => previous.map((settlement) => (
+          settlement.from.id === debtor.id && settlement.to.id === user.id
+            ? { ...settlement, reminder: { can_send: false, next_available_at: nextAvailableAt } }
+            : settlement
+        )));
+      }
+      setReminderNotice({
+        groupId: id,
+        type: 'error',
+        text: serverErrorMessage(error, 'Could not send the reminder. Check your connection and try again.')
+      });
+      fetchGroupData();
+    } finally {
+      reminderRequestsRef.current.delete(requestKey);
+      setRemindingUsers((previous) => previous.filter((key) => key !== requestKey));
+    }
+  };
+
   const renderBalanceCard = (balanceData) => {
     const isCurrentUser = balanceData.user.id === user.id;
     const isGuest = balanceData.user.is_guest;
@@ -1366,6 +1414,15 @@ const GroupDetails = () => {
     const transferCount = outgoingSuggestions.length + incomingSuggestions.length;
     const canShowBreakdown = !group.simplify_debts && transferCount > 0;
     const isBreakdownOpen = expandedBalanceId === balanceData.user.id;
+    const paymentToYou = outgoingSuggestions.find((settlement) => settlement.to.id === user.id);
+    const reminder = paymentToYou?.reminder;
+    const sendingReminder = remindingUsers.includes(`${id}:${balanceData.user.id}`);
+    const reminderInCooldown = reminder?.next_available_at && new Date(reminder.next_available_at) > new Date();
+    const reminderTitle = reminderInCooldown
+      ? `You can remind ${balanceData.user.name} again after ${new Date(reminder.next_available_at).toLocaleString()}`
+      : reminder?.can_send
+        ? `Remind ${balanceData.user.name} to pay ${currencySym}${paymentToYou.amount.toFixed(2)}`
+        : `Payment reminders are unavailable for ${balanceData.user.name}`;
 
     let statusClass = 'text-secondary';
     let statusText = 'Settled up';
@@ -1414,6 +1471,19 @@ const GroupDetails = () => {
           </div>
 
           <div className="balance-card-actions">
+            {paymentToYou && !isCurrentUser && !isGuest && !isArchived && (
+              <div className="balance-reminder-action">
+                <span>{currencySym}{paymentToYou.amount.toFixed(2)} to you</span>
+                <button type="button" className="btn btn-secondary balance-settle-btn balance-remind-btn"
+                  disabled={sendingReminder || !reminder?.can_send}
+                  title={reminderTitle}
+                  aria-label={sendingReminder ? `Sending reminder to ${balanceData.user.name}` : reminderTitle}
+                  onClick={() => sendPaymentReminder(balanceData.user)}>
+                  <Bell size={14} />
+                  {sendingReminder ? 'Sending…' : reminderInCooldown ? 'Reminded' : reminder?.can_send ? 'Remind' : 'Reminders off'}
+                </button>
+              </div>
+            )}
             {outgoingTotal > 0.01 && isCurrentUser && group?.status !== 'archived' && !group?.archived_at && (
               <button
                 className="btn btn-secondary balance-settle-btn"
@@ -2052,6 +2122,12 @@ const GroupDetails = () => {
         <div className="group-side-panels">
           <div className={`group-section ${mobileSection === 'balances' ? 'active' : ''}`}>
             <h2 className="text-2xl font-bold" style={{ marginBottom: '1rem' }}>Balances</h2>
+            {reminderNotice?.groupId === id && (
+              <p className={`payment-reminder-notice ${reminderNotice.type === 'error' ? 'text-danger' : 'text-success'}`}
+                role={reminderNotice.type === 'error' ? 'alert' : 'status'}>
+                {reminderNotice.text}
+              </p>
+            )}
             <div className="flex flex-col gap-3">
               {orderedBalances.map(b => renderBalanceCard(b))}
             </div>

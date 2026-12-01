@@ -114,6 +114,12 @@ export const notificationsApi = {
   markAllRead: () => api.patch('/notifications/mark_all_read')
 };
 
+export const paymentRemindersApi = {
+  create: (groupId, debtorId) => api.post(`/groups/${groupId}/payment_reminders`, {
+    payment_reminder: { to_user_id: debtorId }
+  }, { timeout: 15000 })
+};
+
 export const pushSubscriptionsApi = {
   create: (subscription) => api.post('/push_subscription', { push_subscription: subscription }),
   remove: (endpoint) => api.delete('/push_subscription', { data: { push_subscription: { endpoint } } })

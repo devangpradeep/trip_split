@@ -8,6 +8,7 @@ module Notifications
       'expense_deleted' => :notify_expense_deleted,
       'settlement_created' => :notify_settlement_created,
       'settlement_deleted' => :notify_settlement_deleted,
+      'payment_reminder' => :notify_payment_reminder,
       'group_member_added' => :notify_group_member_added
     }.freeze
 
@@ -42,7 +43,9 @@ module Notifications
     rescue Exception => e # rubocop:disable Lint/RescueException
       # WebPush and underlying OpenSSL/network errors can surface outside
       # StandardError — rescue everything so a push failure never causes a 500.
-      Rails.logger.error("[Notifications::Creator] Push failed for notification #{notification.id}: #{e.class}: #{e.message}")
+      Rails.logger.error(
+        "[Notifications::Creator] Push failed for notification #{notification.id}: #{e.class}: #{e.message}"
+      )
     end
 
     private

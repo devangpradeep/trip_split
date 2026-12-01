@@ -8,6 +8,7 @@ class Group < ApplicationRecord
   has_many :group_invites, dependent: :destroy
   has_many :expenses, dependent: :destroy
   has_many :settlements, dependent: :destroy
+  has_many :notifications, dependent: :nullify
 
   attribute :currency, :string, default: 'INR'
 

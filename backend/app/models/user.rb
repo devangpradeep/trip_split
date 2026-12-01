@@ -14,6 +14,7 @@ class User < ApplicationRecord
     notify_expense_deleted
     notify_settlement_created
     notify_settlement_deleted
+    notify_payment_reminder
     notify_group_member_added
   ].freeze
 

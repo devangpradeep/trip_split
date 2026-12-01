@@ -25,6 +25,8 @@ module Api
         end
 
         pairwise = Balances::SettlementPlanner.new(@group, balances: balances).call
+        @last_reminders = @group.notifications.payment_reminders.where(actor: current_user)
+                                .group(:user_id).maximum(:created_at)
         suggested = pairwise.map { |settlement| settlement_payload(settlement, users_by_id) }
         guest_suggested = suggested.select { |settlement| settlement.dig(:from, :is_guest) }
 
@@ -44,7 +46,20 @@ module Api
         {
           from: settlement_user_payload(from_user),
           to: settlement_user_payload(to_user),
-          amount: settlement[:amount].to_f
+          amount: settlement[:amount].to_f,
+          reminder: reminder_payload(settlement, from_user)
+        }
+      end
+
+      def reminder_payload(settlement, debtor)
+        return unless settlement[:to_user_id] == current_user.id
+        return if debtor.nil? || debtor.is_guest?
+
+        sent_at = @last_reminders[debtor.id]
+        next_at = sent_at && (sent_at + Notification::PAYMENT_REMINDER_COOLDOWN)
+        {
+          can_send: !@group.archived? && debtor.notify_payment_reminder? && (next_at.nil? || next_at <= Time.current),
+          next_available_at: next_at&.iso8601
         }
       end
 
