@@ -1908,159 +1908,159 @@ const GroupDetails = () => {
           <div className="form-modal-divider" />
           <form onSubmit={handleAddExpense} className="create-expense-form" aria-busy={creatingExpense}>
             <div className="create-expense-scroll">
-            <fieldset disabled={creatingExpense} className="form-modal-body create-expense-fields">
-              <ExpenseDescriptionField
-                description={expenseForm.description}
-                onDescriptionChange={(description) => setExpenseForm((prev) => ({ ...prev, description }))}
-                category={expenseForm.category}
-                onCategoryChange={(category) => setExpenseForm((prev) => ({ ...prev, category }))}
-                suggestForGroupId={id}
-                placeholder="e.g. Dinner at Cafe"
-              />
-              <div className="form-group expense-paid-by-field" style={{ marginBottom: 0 }}>
-                <label id="create-expense-payer-label">Who paid?</label>
-                <CustomSelect
-                  labelId="create-expense-payer-label"
-                  value={expenseForm.paid_by_id || user.id}
-                  options={payerOptions}
-                  onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, paid_by_id: nextValue }))}
+              <fieldset disabled={creatingExpense} className="form-modal-body create-expense-fields">
+                <ExpenseDescriptionField
+                  description={expenseForm.description}
+                  onDescriptionChange={(description) => setExpenseForm((prev) => ({ ...prev, description }))}
+                  category={expenseForm.category}
+                  onCategoryChange={(category) => setExpenseForm((prev) => ({ ...prev, category }))}
+                  suggestForGroupId={id}
+                  placeholder="e.g. Dinner at Cafe"
                 />
-              </div>
-              <div className="expense-form-fields-row expense-form-details-row">
-                <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                  <label htmlFor="create-expense-amount">Amount ({group.currency})</label>
-                  <input
-                    id="create-expense-amount"
-                    required
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    placeholder="0.00"
-                    value={expenseForm.amount}
-                    onChange={(e) => setExpenseForm((prev) => ({ ...prev, amount: e.target.value }))}
-                  />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                  <label htmlFor="create-expense-date">Date</label>
-                  <CustomDateInput
-                    id="create-expense-date"
-                    required
-                    scrollCalendarIntoView
-                    value={expenseForm.date}
-                    onChange={(nextDate) => setExpenseForm((prev) => ({ ...prev, date: nextDate }))}
-                  />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
-                  <label id="create-expense-split-label">Split Type</label>
+                <div className="form-group expense-paid-by-field" style={{ marginBottom: 0 }}>
+                  <label id="create-expense-payer-label">Who paid?</label>
                   <CustomSelect
-                    labelId="create-expense-split-label"
-                    value={expenseForm.split_type}
-                    options={splitTypeOptions}
-                    onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, split_type: nextValue }))}
+                    labelId="create-expense-payer-label"
+                    value={expenseForm.paid_by_id || user.id}
+                    options={payerOptions}
+                    onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, paid_by_id: nextValue }))}
                   />
                 </div>
-              </div>
-
-              <div className="expense-splits-section">
-                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.6rem' }}>
-                  Choose participants and split values:
-                </div>
-                <div className={`create-expense-participants ${expenseForm.split_type === 'equal' ? 'equal-splits' : ''}`}>
-                  {expenseForm.splits.map((split) => (
-                    <div key={split.user_id} className="split-row">
-                      <input
-                        className="split-check"
-                        aria-label={`Include ${split.user_id === user.id ? 'You' : split.name}`}
-                        type="checkbox"
-                        checked={split.included}
-                        onChange={(e) => toggleAddSplitParticipant(split.user_id, e.target.checked)}
-                      />
-                      <span className="split-member-name">{split.user_id === user.id ? 'You' : split.name}</span>
-                      {expenseForm.split_type !== 'equal' && split.included ? (
-                        <input
-                          className="split-value-input"
-                          aria-label={`Split ${expenseForm.split_type === 'percentage' ? 'percentage' : 'amount'} for ${split.user_id === user.id ? 'You' : split.name}`}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={expenseForm.split_type === 'percentage' ? split.percentage : split.amount}
-                          onChange={(e) => updateAddSplit(
-                            split.user_id,
-                            expenseForm.split_type === 'percentage' ? 'percentage' : 'amount',
-                            e.target.value
-                          )}
-                          onBlur={() => rebalanceAddSplitOnBlur(split.user_id)}
-                        />
-                      ) : (
-                        <span className="split-auto-value">
-                          {expenseForm.split_type === 'equal' ? 'Auto' : '--'}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {expenseForm.split_type !== 'equal' && (
-                <div className="create-expense-split-total" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  {expenseForm.split_type === 'percentage'
-                    ? `Entered percentage total: ${addEnteredSplitTotal.toFixed(2)}% (must be 100%)`
-                    : `Entered amount total: ${currencySym}${addEnteredSplitTotal.toFixed(2)} (must match expense amount)`
-                  }
-                </div>
-              )}
-
-              {addExpenseError && (
-                <div ref={createExpenseErrorRef} role="alert" tabIndex={-1}
-                  className="error-text" style={{ margin: 0 }}>
-                  {addExpenseError}
-                </div>
-              )}
-
-              <div className="receipt-upload-section">
-                <input
-                  ref={receiptInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/heic"
-                  capture="environment"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) setReceiptFile(file);
-                    e.target.value = '';
-                  }}
-                />
-                {receiptFile ? (
-                  <div className="receipt-preview">
-                    <img
-                      src={URL.createObjectURL(receiptFile)}
-                      alt="Receipt preview"
-                      className="receipt-preview-img"
-                      onClick={() => setReceiptLightbox(URL.createObjectURL(receiptFile))}
+                <div className="expense-form-fields-row expense-form-details-row">
+                  <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
+                    <label htmlFor="create-expense-amount">Amount ({group.currency})</label>
+                    <input
+                      id="create-expense-amount"
+                      required
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      placeholder="0.00"
+                      value={expenseForm.amount}
+                      onChange={(e) => setExpenseForm((prev) => ({ ...prev, amount: e.target.value }))}
                     />
-                    <div className="receipt-preview-info">
-                      <span className="receipt-preview-name">{receiptFile.name}</span>
-                      <button
-                        type="button"
-                        className="receipt-remove-btn"
-                        onClick={() => setReceiptFile(null)}
-                      >
-                        <X size={14} /> Remove
-                      </button>
-                    </div>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-secondary receipt-upload-btn"
-                    onClick={() => receiptInputRef.current?.click()}
-                  >
-                    <Camera size={16} /> Attach Receipt
-                  </button>
-                )}
-              </div>
+                  <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
+                    <label htmlFor="create-expense-date">Date</label>
+                    <CustomDateInput
+                      id="create-expense-date"
+                      required
+                      scrollCalendarIntoView
+                      value={expenseForm.date}
+                      onChange={(nextDate) => setExpenseForm((prev) => ({ ...prev, date: nextDate }))}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
+                    <label id="create-expense-split-label">Split Type</label>
+                    <CustomSelect
+                      labelId="create-expense-split-label"
+                      value={expenseForm.split_type}
+                      options={splitTypeOptions}
+                      onChange={(nextValue) => setExpenseForm((prev) => ({ ...prev, split_type: nextValue }))}
+                    />
+                  </div>
+                </div>
 
-            </fieldset>
+                <div className="expense-splits-section">
+                  <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '0.6rem' }}>
+                    Choose participants and split values:
+                  </div>
+                  <div className={`create-expense-participants ${expenseForm.split_type === 'equal' ? 'equal-splits' : ''}`}>
+                    {expenseForm.splits.map((split) => (
+                      <div key={split.user_id} className="split-row">
+                        <input
+                          className="split-check"
+                          aria-label={`Include ${split.user_id === user.id ? 'You' : split.name}`}
+                          type="checkbox"
+                          checked={split.included}
+                          onChange={(e) => toggleAddSplitParticipant(split.user_id, e.target.checked)}
+                        />
+                        <span className="split-member-name">{split.user_id === user.id ? 'You' : split.name}</span>
+                        {expenseForm.split_type !== 'equal' && split.included ? (
+                          <input
+                            className="split-value-input"
+                            aria-label={`Split ${expenseForm.split_type === 'percentage' ? 'percentage' : 'amount'} for ${split.user_id === user.id ? 'You' : split.name}`}
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={expenseForm.split_type === 'percentage' ? split.percentage : split.amount}
+                            onChange={(e) => updateAddSplit(
+                              split.user_id,
+                              expenseForm.split_type === 'percentage' ? 'percentage' : 'amount',
+                              e.target.value
+                            )}
+                            onBlur={() => rebalanceAddSplitOnBlur(split.user_id)}
+                          />
+                        ) : (
+                          <span className="split-auto-value">
+                            {expenseForm.split_type === 'equal' ? 'Auto' : '--'}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {expenseForm.split_type !== 'equal' && (
+                  <div className="create-expense-split-total" style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    {expenseForm.split_type === 'percentage'
+                      ? `Entered percentage total: ${addEnteredSplitTotal.toFixed(2)}% (must be 100%)`
+                      : `Entered amount total: ${currencySym}${addEnteredSplitTotal.toFixed(2)} (must match expense amount)`
+                    }
+                  </div>
+                )}
+
+                {addExpenseError && (
+                  <div ref={createExpenseErrorRef} role="alert" tabIndex={-1}
+                    className="error-text" style={{ margin: 0 }}>
+                    {addExpenseError}
+                  </div>
+                )}
+
+                <div className="receipt-upload-section">
+                  <input
+                    ref={receiptInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/heic"
+                    capture="environment"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setReceiptFile(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  {receiptFile ? (
+                    <div className="receipt-preview">
+                      <img
+                        src={URL.createObjectURL(receiptFile)}
+                        alt="Receipt preview"
+                        className="receipt-preview-img"
+                        onClick={() => setReceiptLightbox(URL.createObjectURL(receiptFile))}
+                      />
+                      <div className="receipt-preview-info">
+                        <span className="receipt-preview-name">{receiptFile.name}</span>
+                        <button
+                          type="button"
+                          className="receipt-remove-btn"
+                          onClick={() => setReceiptFile(null)}
+                        >
+                          <X size={14} /> Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary receipt-upload-btn"
+                      onClick={() => receiptInputRef.current?.click()}
+                    >
+                      <Camera size={16} /> Attach Receipt
+                    </button>
+                  )}
+                </div>
+
+              </fieldset>
             </div>
             <div className="form-modal-actions create-expense-actions">
               <button
