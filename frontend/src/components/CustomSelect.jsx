@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-export default function CustomSelect({ value, options, onChange, disabled = false, labelId }) {
+export default function CustomSelect({ value, options, onChange, disabled = false, labelId, id }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -67,6 +67,7 @@ export default function CustomSelect({ value, options, onChange, disabled = fals
     >
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         className="custom-select-trigger"
         onClick={() => setOpen((prev) => !prev)}

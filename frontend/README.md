@@ -3,7 +3,7 @@
 React frontend for TripSplit.
 
 ## Requirements
-- Node.js `18+`
+- Node.js `20.19+` (20.x) or `22.12+`
 - npm
 
 ## Setup

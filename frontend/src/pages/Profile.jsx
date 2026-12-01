@@ -13,6 +13,7 @@ import {
   XCircle
 } from 'lucide-react';
 import { profileApi } from '../lib/api';
+import { serverErrorMessage } from '../lib/errors';
 import { useAuth } from '../contexts/useAuth';
 import NotificationBell from '../components/NotificationBell';
 import ThemePreference from '../components/ThemePreference';
@@ -92,13 +93,6 @@ const emptyProfileForm = {
   notify_settlement_deleted: true,
   notify_payment_reminder: true,
   notify_group_member_added: true
-};
-
-const serverErrorMessage = (error, fallback) => {
-  const errors = error.response?.data?.errors;
-  if (Array.isArray(errors) && errors.length > 0) return errors.join(', ');
-
-  return error.response?.data?.error || fallback;
 };
 
 const OptionalBadge = () => <span className="field-optional">Optional</span>;
