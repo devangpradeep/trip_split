@@ -64,6 +64,33 @@ const buildDefaultExpenseForm = (members = [], paidById = '') => ({
   }))
 });
 
+function RepaymentProgress({ receivedCents, remainingCents, currencySymbol }) {
+  const totalCents = receivedCents + remainingCents;
+  const percent = Math.floor((receivedCents * 100) / totalCents);
+  const percentageLabel = receivedCents > 0 && percent === 0 ? '<1%' : `${percent}%`;
+  const receivedAmount = `${currencySymbol}${(receivedCents / 100).toFixed(2)}`;
+  const expectedAmount = `${currencySymbol}${(totalCents / 100).toFixed(2)}`;
+  const remainingAmount = `${currencySymbol}${(remainingCents / 100).toFixed(2)}`;
+  const remainingLabel = remainingCents > 0 ? `${remainingAmount} left to collect` : 'Nothing left to collect';
+
+  return (
+    <div className="repayment-progress">
+      <div className="repayment-progress-summary">
+        <strong>{receivedAmount} of {expectedAmount} received</strong>
+        <span>{percentageLabel}</span>
+      </div>
+      <progress
+        className="repayment-progress-bar"
+        value={receivedCents}
+        max={totalCents}
+        aria-label="Repayment progress"
+        aria-valuetext={`${receivedAmount} of ${expectedAmount} received. ${remainingLabel}.`}
+      />
+      <span>{remainingLabel}</span>
+    </div>
+  );
+}
+
 const GroupDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -169,7 +196,7 @@ const GroupDetails = () => {
   const expenseCreationInFlightRef = useRef(false);
   const [settlements, setSettlements] = useState([]);
   const [showSettlementHistory, setShowSettlementHistory] = useState(false);
-  const [expandedBalanceId, setExpandedBalanceId] = useState(null);
+  const [expandedBalanceKey, setExpandedBalanceKey] = useState(null);
   const [remindingUsers, setRemindingUsers] = useState([]);
   const [reminderNotice, setReminderNotice] = useState(null);
   const reminderRequestsRef = useRef(new Set());
@@ -1200,9 +1227,18 @@ const GroupDetails = () => {
       .filter((settlement) => settlement.to.id === balanceData.user.id);
     const outgoingTotal = outgoingSuggestions.reduce((sum, settlement) => sum + settlement.amount, 0);
     const incomingTotal = incomingSuggestions.reduce((sum, settlement) => sum + settlement.amount, 0);
+    const receivedCents = receivedSettlementCents.get(balanceData.user.id) ?? 0;
+    const remainingCents = Math.round(incomingTotal * 100);
+    const hasRepayments = receivedCents > 0 || remainingCents > 0;
     const transferCount = outgoingSuggestions.length + incomingSuggestions.length;
-    const canShowBreakdown = !group.simplify_debts && transferCount > 0;
-    const isBreakdownOpen = expandedBalanceId === balanceData.user.id;
+    const hasDirectBalances = !group.simplify_debts && transferCount > 0;
+    const canExpandBalance = hasDirectBalances || hasRepayments;
+    const balanceKey = `${id}:${balanceData.user.id}`;
+    const isBreakdownOpen = expandedBalanceKey === balanceKey;
+    const breakdownLabel = hasDirectBalances
+      ? (hasRepayments ? 'balance details' : `${transferCount} direct ${transferCount === 1 ? 'balance' : 'balances'}`)
+      : 'repayments';
+    const toggleLabel = isBreakdownOpen ? 'Hide details' : `View ${breakdownLabel}`;
     const paymentToYou = outgoingSuggestions.find((settlement) => settlement.to.id === user.id);
     const reminder = paymentToYou?.reminder;
     const sendingReminder = remindingUsers.includes(`${id}:${balanceData.user.id}`);
@@ -1242,17 +1278,18 @@ const GroupDetails = () => {
                 {isGuest && <span className="guest-badge">Guest</span>}
               </div>
               <div className={`balance-card-net ${statusClass}`}>{statusText}</div>
-              {canShowBreakdown && (
+              {canExpandBalance && (
                 <button
                   type="button"
                   className="balance-breakdown-toggle"
                   aria-expanded={isBreakdownOpen}
                   aria-controls={`balance-breakdown-${balanceData.user.id}`}
-                  onClick={() => setExpandedBalanceId((currentId) => (
-                    currentId === balanceData.user.id ? null : balanceData.user.id
+                  aria-label={`${toggleLabel} for ${isCurrentUser ? 'you' : balanceData.user.name}`}
+                  onClick={() => setExpandedBalanceKey((currentKey) => (
+                    currentKey === balanceKey ? null : balanceKey
                   ))}
                 >
-                  <span>{isBreakdownOpen ? 'Hide breakdown' : `View ${transferCount} direct ${transferCount === 1 ? 'balance' : 'balances'}`}</span>
+                  <span>{toggleLabel}</span>
                   <ChevronDown size={14} className={isBreakdownOpen ? 'open' : ''} />
                 </button>
               )}
@@ -1294,12 +1331,21 @@ const GroupDetails = () => {
           </div>
         </div>
 
-        {canShowBreakdown && isBreakdownOpen && (
+        {canExpandBalance && (
           <div
             id={`balance-breakdown-${balanceData.user.id}`}
             className="balance-breakdown"
+            hidden={!isBreakdownOpen}
           >
-            {outgoingSuggestions.length > 0 && (
+            {hasRepayments && isBreakdownOpen && (
+              <RepaymentProgress
+                receivedCents={receivedCents}
+                remainingCents={remainingCents}
+                currencySymbol={currencySym}
+              />
+            )}
+
+            {hasDirectBalances && isBreakdownOpen && outgoingSuggestions.length > 0 && (
               <div className="balance-breakdown-group">
                 <div className="balance-breakdown-heading">
                   <span>To pay</span>
@@ -1318,7 +1364,7 @@ const GroupDetails = () => {
               </div>
             )}
 
-            {incomingSuggestions.length > 0 && (
+            {hasDirectBalances && isBreakdownOpen && incomingSuggestions.length > 0 && (
               <div className="balance-breakdown-group">
                 <div className="balance-breakdown-heading">
                   <span>To receive</span>
@@ -1367,6 +1413,12 @@ const GroupDetails = () => {
     ...balances.filter((balance) => balance.user.id !== user.id),
     ...balances.filter((balance) => balance.user.id === user.id)
   ];
+  const receivedSettlementCents = new Map();
+  for (const settlement of settlements) {
+    const recipientId = settlement.to_user.id;
+    const amountCents = Math.round(Number(settlement.amount) * 100);
+    receivedSettlementCents.set(recipientId, (receivedSettlementCents.get(recipientId) ?? 0) + amountCents);
+  }
   const orderedMembers = [
     ...group.members.filter((member) => member.id !== user.id),
     ...group.members.filter((member) => member.id === user.id)
