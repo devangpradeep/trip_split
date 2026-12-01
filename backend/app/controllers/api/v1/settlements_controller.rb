@@ -7,7 +7,7 @@ module Api
 
       before_action :authenticate_user!
       before_action :set_group
-      before_action :ensure_active_group!, only: %i[create destroy]
+      before_action :ensure_active_group!, only: :destroy
       before_action :set_settlement, only: %i[show destroy]
       before_action :ensure_can_delete_settlement!, only: %i[destroy]
 
@@ -20,25 +20,40 @@ module Api
       end
 
       def create
+        if settlement_params[:payment_attempt_id].present?
+          record_payment_attempt
+          return
+        end
+
         from_user = resolve_from_user!
         to_user = find_settlement_recipient!(from_user)
         amount = settlement_amount!
-        max_payable = max_payable_to(to_user.id, from_user.id)
-        raise SettlementValidationError, 'No payable balance found for this member' if max_payable <= 0
 
-        if amount > max_payable
-          raise SettlementValidationError, "Amount exceeds payable limit of #{format('%.2f', max_payable.to_f)}"
+        # Serialize the balance check and payment write for the whole group.
+        @group.with_lock do
+          raise SettlementValidationError, 'Restore this group before changing settlements' if @group.archived?
+
+          if @group.settlement_attempts.pending.exists?(user: from_user)
+            raise SettlementValidationError, 'Resolve your pending UPI payment before recording another settlement'
+          end
+
+          max_payable = max_payable_to(to_user.id, from_user.id)
+          raise SettlementValidationError, 'No payable balance found for this member' if max_payable <= 0
+
+          if amount > max_payable
+            raise SettlementValidationError, "Amount exceeds payable limit of #{format('%.2f', max_payable.to_f)}"
+          end
+
+          @settlement = @group.settlements.build(
+            from_user: from_user,
+            to_user: to_user,
+            amount: amount,
+            date: settlement_params[:date].presence || Date.current,
+            note: settlement_params[:note]
+          )
+
+          @settlement.save!
         end
-
-        @settlement = @group.settlements.build(
-          from_user: from_user,
-          to_user: to_user,
-          amount: amount,
-          date: settlement_params[:date].presence || Date.current,
-          note: settlement_params[:note]
-        )
-
-        @settlement.save!
         notify_settlement_created(@settlement) unless from_user.is_guest?
 
         render json: @settlement, status: :created, include: {
@@ -85,7 +100,42 @@ module Api
       end
 
       def settlement_params
-        params.require(:settlement).permit(:to_user_id, :from_user_id, :amount, :date, :note)
+        params.require(:settlement).permit(:to_user_id, :from_user_id, :amount, :date, :note, :payment_attempt_id)
+      end
+
+      def record_payment_attempt
+        created = false
+        @group.with_lock do
+          attempt = @group.settlement_attempts.where(user: current_user).find(settlement_params[:payment_attempt_id])
+          if attempt.recorded?
+            if attempt.settlement.nil?
+              render json: { errors: ['The recorded settlement was deleted. Refresh the group'] }, status: :conflict
+              return
+            end
+            @settlement = attempt.settlement
+          else
+            raise SettlementValidationError, 'This payment attempt was cancelled' if attempt.cancelled?
+            raise SettlementValidationError, 'Restore this group before changing settlements' if @group.archived?
+
+            payable = max_payable_to(attempt.to_user_id, current_user.id)
+            if attempt.amount > payable
+              raise SettlementValidationError,
+                    'Balance changed. Your payment is still pending recording. ' \
+                    'Check the payment and contact the group owner; do not pay again'
+            end
+
+            @settlement = @group.settlements.create!(from_user: current_user, to_user: attempt.to_user,
+                                                     amount: attempt.amount, date: attempt.date, note: attempt.note)
+            attempt.update!(settlement: @settlement, status: :recorded)
+            created = true
+          end
+        end
+
+        notify_settlement_created(@settlement) if created
+        render json: @settlement, status: created ? :created : :ok, include: {
+          from_user: { only: %i[id name avatar_url is_guest] },
+          to_user: { only: %i[id name avatar_url is_guest] }
+        }
       end
 
       def resolve_from_user!

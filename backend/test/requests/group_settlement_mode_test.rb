@@ -10,15 +10,34 @@ class GroupSettlementModeTest < ActionDispatch::IntegrationTest
     @owner_headers = auth_headers_for(@owner)
   end
 
-  test 'owner chooses simplified debts before anyone records a payment' do
+  test 'enabling simplified debts on a direct group is temporarily rejected' do
     patch "/api/v1/groups/#{@group.id}", params: {
       group: { simplify_debts: true }
     }, headers: @owner_headers, as: :json
 
-    assert_response :ok
-    assert @group.reload.simplify_debts?
-    assert_equal true, json_response.fetch('simplify_debts')
-    assert_equal false, json_response.fetch('settlement_mode_locked')
+    assert_response :unprocessable_entity
+    assert_not @group.reload.simplify_debts?
+    assert_includes json_response.fetch('error'), 'temporarily unavailable'
+  end
+
+  test 'new groups cannot request simplified debts' do
+    assert_no_difference 'Group.count' do
+      post '/api/v1/groups', params: {
+        group: { name: 'New trip', currency: 'INR', simplify_debts: true }
+      }, headers: @owner_headers, as: :json
+    end
+
+    assert_response :unprocessable_entity
+    assert_includes json_response.fetch('error'), 'temporarily unavailable'
+  end
+
+  test 'new groups can still use direct payments' do
+    post '/api/v1/groups', params: {
+      group: { name: 'New trip', currency: 'INR' }
+    }, headers: @owner_headers, as: :json
+
+    assert_response :created
+    assert_equal false, json_response.fetch('simplify_debts')
   end
 
   test 'first real settlement permanently locks the selected method' do
@@ -97,7 +116,8 @@ class GroupSettlementModeTest < ActionDispatch::IntegrationTest
     assert @group.reload.simplify_debts?
   end
 
-  test 'switching mode before any settlement changes routing but preserves member net balances' do
+  test 'an existing simplified group can switch to direct before settlements without changing net balances' do
+    @group.update!(simplify_debts: true)
     create_expense(group: @group, paid_by: @owner, amount: '900.00',
                    splits: { @owner => '300.00', @member => '600.00' })
     third = create_user(name: 'Third', email: 'gsmthird@example.com')
@@ -106,22 +126,22 @@ class GroupSettlementModeTest < ActionDispatch::IntegrationTest
                    splits: { @owner => '150.00', third => '150.00' })
 
     get "/api/v1/groups/#{@group.id}/balances", headers: @owner_headers, as: :json
-    direct_balances = json_response.fetch('balances').to_h do |b|
-      [b.dig('user', 'id'), BigDecimal(b['balance'].to_s)]
-    end
-    direct_suggestion_count = json_response.fetch('suggested_settlements').length
-
-    # Switch to simplified mode
-    patch "/api/v1/groups/#{@group.id}", params: {
-      group: { simplify_debts: true }
-    }, headers: @owner_headers, as: :json
-    assert_response :ok
-
-    get "/api/v1/groups/#{@group.id}/balances", headers: @owner_headers, as: :json
     simplified_balances = json_response.fetch('balances').to_h do |b|
       [b.dig('user', 'id'), BigDecimal(b['balance'].to_s)]
     end
     simplified_suggestion_count = json_response.fetch('suggested_settlements').length
+
+    # Existing simplified groups retain the option to switch to direct payments.
+    patch "/api/v1/groups/#{@group.id}", params: {
+      group: { simplify_debts: false }
+    }, headers: @owner_headers, as: :json
+    assert_response :ok
+
+    get "/api/v1/groups/#{@group.id}/balances", headers: @owner_headers, as: :json
+    direct_balances = json_response.fetch('balances').to_h do |b|
+      [b.dig('user', 'id'), BigDecimal(b['balance'].to_s)]
+    end
+    direct_suggestion_count = json_response.fetch('suggested_settlements').length
 
     # Net balances must be identical; suggestion count typically decreases with simplification
     assert_equal direct_balances, simplified_balances

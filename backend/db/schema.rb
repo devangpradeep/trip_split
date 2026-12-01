@@ -150,6 +150,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
     t.index ["user_id"], name: "index_push_subscriptions_on_user_id"
   end
 
+  create_table "settlement_attempts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.decimal "amount", precision: 14, scale: 2, null: false
+    t.datetime "created_at", null: false
+    t.date "date", null: false
+    t.uuid "group_id", null: false
+    t.text "note"
+    t.uuid "settlement_id"
+    t.string "status", default: "pending", null: false
+    t.uuid "to_user_id", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "user_id", null: false
+    t.index ["group_id", "user_id"], name: "index_pending_settlement_attempt_per_payer", unique: true, where: "((status)::text = 'pending'::text)"
+    t.index ["group_id"], name: "index_settlement_attempts_on_group_id"
+    t.index ["settlement_id"], name: "index_settlement_attempts_on_settlement_id", unique: true
+    t.index ["to_user_id"], name: "index_settlement_attempts_on_to_user_id"
+    t.index ["user_id"], name: "index_settlement_attempts_on_user_id"
+    t.check_constraint "amount > 0::numeric", name: "settlement_attempt_positive_amount"
+    t.check_constraint "status::text = ANY (ARRAY['pending'::character varying, 'recorded'::character varying, 'cancelled'::character varying]::text[])", name: "settlement_attempt_status"
+  end
+
   create_table "settlements", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.decimal "amount"
     t.datetime "created_at", null: false
@@ -210,6 +230,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_090000) do
   add_foreign_key "notifications", "users"
   add_foreign_key "notifications", "users", column: "actor_id", on_delete: :nullify
   add_foreign_key "push_subscriptions", "users"
+  add_foreign_key "settlement_attempts", "groups"
+  add_foreign_key "settlement_attempts", "settlements", on_delete: :nullify
+  add_foreign_key "settlement_attempts", "users"
+  add_foreign_key "settlement_attempts", "users", column: "to_user_id"
   add_foreign_key "settlements", "groups"
   add_foreign_key "settlements", "users", column: "from_user_id"
   add_foreign_key "settlements", "users", column: "to_user_id"

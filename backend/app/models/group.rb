@@ -7,6 +7,7 @@ class Group < ApplicationRecord
   has_many :members, through: :group_memberships, source: :user
   has_many :group_invites, dependent: :destroy
   has_many :expenses, dependent: :destroy
+  has_many :settlement_attempts, dependent: :destroy
   has_many :settlements, dependent: :destroy
   has_many :notifications, dependent: :nullify
 

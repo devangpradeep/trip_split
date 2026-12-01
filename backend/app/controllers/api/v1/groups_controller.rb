@@ -11,6 +11,7 @@ module Api
       before_action :ensure_balances_settled!, only: %i[archive destroy]
       before_action :ensure_currency_editable!, only: %i[update]
       before_action :ensure_settlement_mode_editable!, only: %i[update]
+      before_action :ensure_simplification_available!, only: %i[create update]
 
       def index
         groups = current_user.groups
@@ -154,6 +155,14 @@ module Api
         return unless @group.settlements.exists?
 
         render json: { error: 'Debt simplification cannot be changed after a settlement has been recorded' },
+               status: :unprocessable_entity
+      end
+
+      def ensure_simplification_available!
+        return unless ActiveModel::Type::Boolean.new.cast(group_params[:simplify_debts])
+        return if @group&.simplify_debts?
+
+        render json: { error: 'Simplified payments are temporarily unavailable for new groups' },
                status: :unprocessable_entity
       end
 

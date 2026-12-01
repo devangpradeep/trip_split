@@ -1,10 +1,52 @@
-# Tripsplit API test scenarios
+# TripSplit API testing plan and status
 
 ## Purpose
 
-This document is the test coverage contract for the Tripsplit Rails API. It covers every Tripsplit-owned JSON endpoint currently exposed in `config/routes.rb`, the calculation services behind those endpoints, persistence rules, authorization, notifications, and important concurrent-request cases. Rails-internal Active Storage and Action Mailbox routes are framework infrastructure and are excluded.
+This document records the automated tests that exist, the results of scoped verification runs, and the target testing plan for the TripSplit Rails API. The plan includes financial calculations, API behavior, authorization, notifications, and concurrent requests. Rails-internal Active Storage and Action Mailbox routes are excluded from this application-level plan.
 
 API endpoint tests are request/integration tests, not unit tests. Calculation algorithms, validations, and notification services should have focused unit tests. Both layers are required: request tests prove that the API is wired correctly, while service tests identify calculation failures precisely.
+
+## Reading the coverage status
+
+- **Planned**: a target scenario in the catalog that still needs an implementation mapping.
+- **Implemented**: an existing test is identified by a source-file link or test name.
+- **Partial**: an existing test exercises only part of the described scenario.
+- **Verified**: the tests passed in a recorded run with an explicit scope.
+- **Known failing**: a test failed or errored in a recorded run.
+
+The scenario catalog is a target checklist. Listing a scenario does not establish that it has an automated test or currently passes. Use the inventory, implementation mappings, and recorded results below to assess coverage.
+
+## Implemented automated tests
+
+These files contain implemented tests. Their current passing status must be checked separately.
+
+| Area | Test source files |
+| --- | --- |
+| Balance calculations and trip regression | [Calculator](test/services/balances/calculator_test.rb), [settlement strategies](test/services/balances/settlement_strategies_test.rb), [real-life trip regression](test/services/balances/real_life_trip_regression_test.rb) |
+| Settlement API, guest payments, and concurrency | [Settlement flows](test/requests/settlement_flows_test.rb), [settlement modes](test/requests/group_settlement_mode_test.rb), [guest payments](test/requests/guest_settlement_flow_test.rb), [concurrent payments](test/requests/settlement_concurrency_test.rb), [UPI payment attempts](test/requests/settlement_attempt_flow_test.rb) |
+| Authentication and profiles | [Authentication flows](test/requests/authentication_flow_test.rb), [profile flows](test/requests/profile_flows_test.rb) |
+| Groups, members, and invites | [Group flows](test/requests/group_flows_test.rb), [member flows](test/requests/member_flows_test.rb), [invite flows](test/requests/invite_flows_test.rb) |
+| Expense creation, validation, and edits | [Expense flows](test/requests/expense_flows_test.rb), [extended expense flows](test/requests/expense_extended_flows_test.rb) |
+| Notification APIs and producing actions | [Notification flows](test/requests/notification_flow_test.rb), [notification-producing flows](test/requests/notification_producing_flows_test.rb) |
+| Notification delivery and push subscriptions | [Notification creator](test/services/notifications/creator_test.rb), [push sender](test/services/push_notifications/sender_test.rb), [push subscriptions](test/requests/push_subscription_flow_test.rb) |
+
+## Recorded verification results
+
+These results were recorded during the settlement-lock change. They describe those runs only; rerun the commands below to check the current working tree.
+
+| Run scope | Recorded result |
+| --- | --- |
+| Settlement concurrency, guest payments, and all balance service tests | **Verified:** 24 tests, 164 assertions, no failures or errors. Includes nine concurrency cases. |
+| The same scope plus settlement API flows and group settlement-mode tests | **Known failing:** 44 tests, 323 assertions, one failure and one error. |
+
+The broader run exposed two existing issues:
+
+- [Settlement flows](test/requests/settlement_flows_test.rb): `settlements are ordered by date descending then created_at descending` fails because the index query lacks the creation-time tie-breaker.
+- [Group settlement modes](test/requests/group_settlement_mode_test.rb): `recording a guest proxy settlement permanently locks the settlement mode` errors because its guest fixture is missing.
+
+During the UPI payment-attempt change on 2026-10-29, the focused payment-attempt, concurrency, guest-payment, and balance tests passed: **43 tests, 351 assertions, no failures or errors**. The concurrency file now includes 13 cases, including simultaneous preparation and repeated partial-payment confirmation in both modes.
+
+The full backend run completed with **217 tests, 1583 assertions, 17 failures and 19 errors**. A separate run of the pre-change staged version had **198 tests, 1396 assertions, the same 17 failures and 19 errors**; the identities of all 36 failing or erroring cases matched. Existing issues also include authentication, invite and list behavior, incomplete fixtures, and missing test mocking support. The full suite is not passing. CI automation is planned; no CI workflow is currently checked into this repository.
 
 ## Priorities
 
@@ -12,25 +54,54 @@ API endpoint tests are request/integration tests, not unit tests. Calculation al
 - **P1**: Core behavior and important validation. These should normally block deployment.
 - **P2**: Response presentation, limits, and lower-risk edge cases.
 
-## Proposed test layout
+## Current test setup
 
-The application currently has `rails/test_unit/railtie` disabled and no test directory. The lowest-dependency setup is to enable Rails' Minitest support and use:
+Rails' Minitest integration is enabled through `rails/test_unit/railtie`. The existing [test helper](test/test_helper.rb) configures request and service tests, shared data/authentication helpers, and time helpers. The suite uses PostgreSQL, with one test worker; concurrency cases create their own request threads and database connections.
 
 ```text
 test/
   test_helper.rb
-  fixtures/ or support/factories/
-  models/
+  support/
   services/balances/
   services/notifications/
   services/push_notifications/
   requests/
-  migrations/
 ```
 
-Use PostgreSQL in the test environment so database constraints, locking, UUIDs, and concurrency behavior match production. Use `BigDecimal` or exact decimal strings in financial assertions; never use binary floating-point equality.
+Dedicated `test/models/` and `test/migrations/` directories are planned additions.
 
-## Rules applied to every API test
+### Running the tests
+
+Run these commands from `backend/`. Configure `TEST_DATABASE_URL` for a disposable PostgreSQL database; [database.yml](config/database.yml) defaults to the local `tripsplit_test` database and isolates tests from the development `DATABASE_URL`.
+
+```bash
+RAILS_ENV=test bin/rails db:prepare
+bin/rails test
+```
+
+To run the previously verified financial scope:
+
+```bash
+bin/rails test test/requests/settlement_concurrency_test.rb test/requests/guest_settlement_flow_test.rb test/services/balances
+```
+
+To reproduce the broader settlement selection:
+
+```bash
+bin/rails test test/requests/settlement_concurrency_test.rb test/requests/guest_settlement_flow_test.rb test/services/balances test/requests/settlement_flows_test.rb test/requests/group_settlement_mode_test.rb
+```
+
+To verify UPI payment recovery and idempotent recording:
+
+```bash
+bin/rails test test/requests/settlement_attempt_flow_test.rb test/requests/settlement_concurrency_test.rb test/requests/guest_settlement_flow_test.rb test/services/balances
+```
+
+The [UPI API flow](README.md#upi-payment-attempts) documents preparation, recovery, cancellation, and recording retries. The request tests cover persistence without a ledger write, recovery by a new session, payer/group isolation, saved immutable payment details, cancelled attempts, changed balances, and retries after archival or settlement deletion. Browser checks with a mocked external-app handoff also verified refresh recovery, multiple tabs, lost recording responses, and explicit no-debit confirmation before cancellation. These checks do not verify actual UPI transfers.
+
+Use PostgreSQL so database constraints, locking, UUIDs, and concurrency behavior match production. Use `BigDecimal` or exact decimal strings in financial assertions; never use binary floating-point equality.
+
+## Target rules for every API test
 
 Unless an endpoint is explicitly public, every endpoint must cover:
 
@@ -64,7 +135,7 @@ These assertions should be shared helpers and applied to every calculation scena
 
 ---
 
-# Calculation and domain unit tests
+# Calculation and domain scenarios (target coverage)
 
 ## `Balances::Calculator`
 
@@ -160,7 +231,7 @@ The split-building code is currently private controller logic. It should eventua
 
 ## Golden regression: real-life trip
 
-Create a permanent anonymized fixture from a verified real-life trip ledger, including the `Younger brother -> Trip organiser 975.00` settlement.
+An anonymized regression ledger, including the `Younger brother -> Trip organiser 975.00` settlement, is implemented in [real_life_trip_regression_test.rb](test/services/balances/real_life_trip_regression_test.rb). It checks totals, balances, and both routing strategies. The checklist below also includes planned extensions to that regression.
 
 - **REAL-TRIP-001 P0** Expenses total `11980.00` and splits total `11980.00`.
 - **REAL-TRIP-002 P0** Final net balances are:
@@ -182,6 +253,8 @@ Create a permanent anonymized fixture from a verified real-life trip ledger, inc
 - **REAL-TRIP-006 P0** Preserving simplified mode for this already-settled legacy group does not reinterpret its historical settlement.
 
 ## Model tests
+
+Dedicated model test files are planned. The cases below describe the intended unit coverage; the current suite also exercises some validations through request tests.
 
 ### `User`
 
@@ -212,7 +285,7 @@ Create a permanent anonymized fixture from a verified real-life trip ledger, inc
 
 ---
 
-# API request scenarios
+# API request scenarios (target coverage)
 
 ## Health
 
@@ -565,7 +638,7 @@ Devise's generated HTML form routes (`GET /users/sign_in`, `/users/sign_up`, `/u
 
 ---
 
-# Notification and push service unit tests
+# Notification and push service scenarios (target coverage)
 
 ## `Notifications::Creator`
 
@@ -586,7 +659,9 @@ Devise's generated HTML form routes (`GET /users/sign_in`, `/users/sign_up`, `/u
 
 ---
 
-# Migration regression tests
+# Migration regression scenarios (planned)
+
+Dedicated migration regression tests have not been added. Some individual behaviors, such as a new group's default settlement mode, are exercised by request tests.
 
 - **MIG-001 P0** Existing group with any settlement is set to simplified mode, whether or not it contains a guest.
 - **MIG-002 P0** Existing guest group without settlements remains in direct mode.
@@ -594,7 +669,7 @@ Devise's generated HTML form routes (`GET /users/sign_in`, `/users/sign_up`, `/u
 - **MIG-004 P0** Newly created group defaults to direct mode.
 - **MIG-005 P0** Re-running the corrective data update is idempotent.
 
-# Concurrency and idempotency suite
+# Concurrency and idempotency scenarios (target coverage)
 
 These require separate database connections and real threads/processes; transactional test wrappers may need to be disabled for these cases.
 
@@ -607,21 +682,22 @@ These require separate database connections and real threads/processes; transact
 - **CONC-007 P0** Concurrent guest creation for one email leaves one user and one membership.
 - **CONC-008 P0** Archive racing with expense, settlement, member, or invite mutation leaves the group in a valid state with no post-archive write.
 
-# Known gaps that the initial suite should expose
+**Implemented:** [settlement_concurrency_test.rb](test/requests/settlement_concurrency_test.rb) exercises duplicate full payments, partial payments above and below the remaining limit, guest proxy payments, simultaneous UPI preparation, and idempotent partial-payment confirmations in both settlement modes. It also checks a queued settlement observing an archived group after acquiring the group lock. The tests use separate connections and wait for PostgreSQL lock contention before releasing the requests. Other concurrency and idempotency cases above remain target coverage unless separately mapped to a test.
 
-These scenarios are intentionally included even if they fail against the current implementation:
+# Remaining implementation and test gaps
 
-1. Expense and settlement index queries currently need an explicit `created_at DESC` tie-breaker.
-2. API create endpoints do not yet implement idempotency keys, so frontend button disabling alone cannot prevent duplicate records from retries or parallel requests.
-3. Settlement validation and creation are not currently protected by a group-level lock/revalidation transaction, allowing a race between concurrent requests.
-4. Split-total tolerance and duplicate split-row behavior need exact contract enforcement at the one-paisa boundary.
-5. Expense currency versus group currency needs an explicit business rule before multi-currency data can enter one ledger.
-6. Generated Devise password/account routes need an explicit support-or-disable decision.
-7. Push subscription ownership for an endpoint already registered to another user needs an explicit security rule.
+These gaps remain part of the testing plan. An implemented test may expose a gap rather than pass against the current application.
 
-# Definition of done
+1. The settlement index query needs an explicit `created_at DESC` tie-breaker. Expense ordering already includes it.
+2. UPI settlement confirmations are idempotent when using a saved `payment_attempt_id`. Other create endpoints and ordinary settlement requests without an attempt ID still need idempotency support; frontend button disabling alone cannot prevent duplicate records from retries or parallel requests.
+3. Split-total tolerance and duplicate split-row behavior need exact contract enforcement at the one-paisa boundary.
+4. Expense currency versus group currency needs an explicit business rule before multi-currency data can enter one ledger.
+5. Generated Devise password/account routes need an explicit support-or-disable decision.
+6. Push subscription ownership for an endpoint already registered to another user needs an explicit security rule.
 
-A financial change is ready to deploy only when:
+# Release targets (planned)
+
+These are release criteria to work toward. The scoped verification results above do not establish that all criteria are satisfied.
 
 - All P0 calculation, planner, balance API, expense API, and settlement API tests pass.
 - The real-life trip regression passes in both direct and simplified modes.
@@ -633,52 +709,52 @@ A financial change is ready to deploy only when:
 
 ---
 
-# Additional user-perspective scenarios
+# Selected scenario-to-test mappings
 
-These scenarios were identified by reviewing the actual controller implementations and are not covered by the original contract above. They represent real user mistakes or edge cases a user would encounter in practice.
+The entries below map selected user-facing scenarios to existing test code. **Implemented** identifies test source, while **Partial** identifies incomplete scenario coverage. Passing status is recorded separately above.
 
 ## Group lifecycle
 
-- **ARCH-INVITE P0** Archiving a group with an active invite link must atomically revoke that invite. The `with_lock` + `update_all` path in `GroupsController#archive` must be tested end-to-end. *(Covered in `group_flows_test.rb` — `settled group archives and active invite links are atomically revoked`)*
+- **ARCH-INVITE P0** Archiving a group with an active invite link must atomically revoke that invite. The `with_lock` + `update_all` path in `GroupsController#archive` must be tested end-to-end. **Implemented:** [group_flows_test.rb](test/requests/group_flows_test.rb) — `settled group archives and active invite links are atomically revoked`.
 
-- **DEL-SETTLED P0** The group owner can permanently delete a group that has historical settlements provided all net balances are zero. This exercises the cascade deletion of memberships, expenses, splits, and settlements. *(Covered in `group_flows_test.rb` — `owner can delete a fully-settled group and all dependents are removed`)*
+- **DEL-SETTLED P0** The group owner can permanently delete a group that has historical settlements provided all net balances are zero. This exercises the cascade deletion of memberships, expenses, splits, and settlements. **Implemented:** [group_flows_test.rb](test/requests/group_flows_test.rb) — `owner can delete a fully-settled group and all dependents are removed`.
 
-- **IDX-AMOUNTS P0** `GET /api/v1/groups` must populate `current_user_owes` and `current_user_is_owed` from the planner output, not from raw balance arithmetic. *(Covered in `group_flows_test.rb` — `groups index reflects the correct amounts owed and is owed`)*
+- **IDX-AMOUNTS P0** `GET /api/v1/groups` must populate `current_user_owes` and `current_user_is_owed` from the planner output, not from raw balance arithmetic. **Implemented:** [group_flows_test.rb](test/requests/group_flows_test.rb) — `groups index reflects the correct amounts owed and is owed for the current user`.
 
 ## Settlement direction
 
-- **SET-WRONG-DIR P0** A user attempting to record a settlement to a recipient for whom no planner suggestion currently exists (wrong direction or already fully settled) must receive an `unprocessable_entity` response. *(Covered in `settlement_flows_test.rb` — `settling to someone who is not a suggested creditor is rejected` and `guest_settlement_flow_test.rb` — `attempting to record a settlement to someone with no open suggestion is rejected`)*
+- **SET-WRONG-DIR P0** A user attempting to record a settlement to a recipient for whom no planner suggestion currently exists (wrong direction or already fully settled) must receive an `unprocessable_entity` response. **Implemented:** [settlement_flows_test.rb](test/requests/settlement_flows_test.rb) — `settling to someone who is not a suggested creditor is rejected` and [guest_settlement_flow_test.rb](test/requests/guest_settlement_flow_test.rb) — `attempting to record a settlement to someone with no open suggestion is rejected`.
 
 ## Expense permissions
 
-- **EXP-CREATOR-NODEL P0** A user who only created an expense (neither payer nor group owner) must not be able to delete it. The `ensure_can_delete_expense!` guard allows only payer and group owner. *(Covered in `expense_extended_flows_test.rb` — `expense creator alone cannot delete the expense`)*
+- **EXP-CREATOR-NODEL P0** A user who only created an expense (neither payer nor group owner) must not be able to delete it. The `ensure_can_delete_expense!` guard allows only payer and group owner. **Implemented:** [expense_extended_flows_test.rb](test/requests/expense_extended_flows_test.rb) — `expense creator alone cannot delete the expense if they are not the payer or owner`.
 
-- **EXP-CREATOR-EDIT P0** The same creator (not payer, not owner) is permitted to **edit** an expense. `ensure_can_edit_expense!` includes creators for updates but not for deletes — this asymmetry must be tested. *(Covered in `expense_extended_flows_test.rb` — `original creator can update an expense even if they are not the payer`)*
+- **EXP-CREATOR-EDIT P0** The same creator (not payer, not owner) is permitted to **edit** an expense. `ensure_can_edit_expense!` includes creators for updates but not for deletes — this asymmetry must be tested. **Implemented:** [expense_extended_flows_test.rb](test/requests/expense_extended_flows_test.rb) — `original creator can update an expense even if they are not the payer`.
 
 ## Profile protection
 
-- **PROFILE-EMAIL P0** Submitting `email` in a `PATCH /api/v1/profile` request must be silently ignored. The `profile_params` permit list intentionally excludes `email`. *(Covered in `profile_flows_test.rb` — `submitting email in the profile update payload is silently ignored`)*
+- **PROFILE-EMAIL P0** Submitting `email` in a `PATCH /api/v1/profile` request must be silently ignored. The `profile_params` permit list intentionally excludes `email`. **Implemented:** [profile_flows_test.rb](test/requests/profile_flows_test.rb) — `submitting email in the profile update payload is silently ignored`.
 
 ## Balances isolation
 
-- **BAL-NONMEMBER P0** A request to `GET /api/v1/groups/:group_id/balances` by a non-member must return `404`. The `set_group` method scopes by `current_user.groups`. *(Covered in `group_flows_test.rb` — `non-member cannot inspect group balances`)*
+- **BAL-NONMEMBER P0** A request to `GET /api/v1/groups/:group_id/balances` by a non-member must return `404`. The `set_group` method scopes by `current_user.groups`. **Implemented:** [group_flows_test.rb](test/requests/group_flows_test.rb) — `non-member cannot inspect group balances`.
 
 ## Invite link lifecycle
 
-- **INV-REVOKE-ON-NEW P0** Creating a new invite via `POST /api/v1/groups/:id/invites` must revoke all previously active invites for the group. *(Covered in `invite_flows_test.rb` — `creating a new invite revokes all previous active invites`)*
+- **INV-REVOKE-ON-NEW P0** Creating a new invite via `POST /api/v1/groups/:id/invites` must revoke all previously active invites for the group. **Implemented:** [invite_flows_test.rb](test/requests/invite_flows_test.rb) — `creating a new invite revokes all previous active invites for the group`.
 
 ## Notification edge cases
 
-- **NOTIF-PAYER-SPLIT-EXCL P1** A payer deliberately excluded from the expense splits must still receive a notification, because `expense_notification_recipients` unions `paid_by_id` with split participant IDs. *(Covered in `notification_producing_flows_test.rb` — `payer who is excluded from the expense splits still receives a notification`)*
+- **NOTIF-PAYER-SPLIT-EXCL P1** A payer deliberately excluded from the expense splits must still receive a notification, because `expense_notification_recipients` unions `paid_by_id` with split participant IDs. **Implemented:** [notification_producing_flows_test.rb](test/requests/notification_producing_flows_test.rb) — `payer who is excluded from the expense splits still receives a notification`.
 
-- **NOTIF-SET-PREF P1** A settlement recipient who has disabled `notify_settlement_created` must not receive a notification. *(Covered in `notification_producing_flows_test.rb` — `settlement recipient who disabled the preference does not get a notification`)*
+- **NOTIF-SET-PREF P1** A settlement recipient who has disabled `notify_settlement_created` must not receive a notification. **Implemented:** [notification_producing_flows_test.rb](test/requests/notification_producing_flows_test.rb) — `settlement recipient who disabled the preference does not get a notification`.
 
 ## Push subscription security
 
-- **PUSH-SAME-ENDPOINT P0** When two different users submit the same push endpoint the application must make a deterministic, documented security decision (safe transfer or rejection). The chosen behavior must be explicitly asserted. *(Covered in `push_subscription_flow_test.rb` — `submitting an existing endpoint belonging to another user transfers it to the current user`)*
+- **PUSH-SAME-ENDPOINT P0** When two different users submit the same push endpoint the application must make a deterministic, documented security decision (safe transfer or rejection). The chosen behavior must be explicitly asserted. **Implemented:** [push_subscription_flow_test.rb](test/requests/push_subscription_flow_test.rb) — `submitting an existing endpoint belonging to another user transfers it to the current user`.
 
 ## Notification limit clamping
 
-- **NOTIF-LIMIT-LOW P1** `limit=0` or a negative limit for `GET /api/v1/notifications` must fall back to the default page size of 20. *(Covered in `notification_flow_test.rb`)*
+- **NOTIF-LIMIT-LOW P1** `limit=0` or a negative limit for `GET /api/v1/notifications` must fall back to the default page size of 20. **Partial:** [notification_flow_test.rb](test/requests/notification_flow_test.rb) — `limit=0 falls back to the default page size of 20`. A negative-limit case remains planned.
 
-- **NOTIF-LIMIT-HIGH P1** `limit=100` must be capped at 50. *(Covered in `notification_flow_test.rb`)*
+- **NOTIF-LIMIT-HIGH P1** Limits above 50 must be capped at 50. **Implemented:** [notification_flow_test.rb](test/requests/notification_flow_test.rb) — `limit exceeding maximum is capped at 50`.
