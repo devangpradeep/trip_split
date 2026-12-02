@@ -1231,11 +1231,12 @@ const GroupDetails = () => {
     const remainingCents = Math.round(incomingTotal * 100);
     const hasRepayments = receivedCents > 0 || remainingCents > 0;
     const transferCount = outgoingSuggestions.length + incomingSuggestions.length;
-    const hasDirectBalances = !group.simplify_debts && transferCount > 0;
-    const canExpandBalance = hasDirectBalances || hasRepayments;
+    const hasTransferDetails = transferCount > 0 && (isCurrentUser || !group.simplify_debts);
+    const hasBreakdown = hasTransferDetails || hasRepayments;
+    const canExpandBalance = !isCurrentUser && hasBreakdown;
     const balanceKey = `${id}:${balanceData.user.id}`;
-    const isBreakdownOpen = expandedBalanceKey === balanceKey;
-    const breakdownLabel = hasDirectBalances
+    const isBreakdownOpen = hasBreakdown && (isCurrentUser || expandedBalanceKey === balanceKey);
+    const breakdownLabel = hasTransferDetails
       ? (hasRepayments ? 'balance details' : `${transferCount} direct ${transferCount === 1 ? 'balance' : 'balances'}`)
       : 'repayments';
     const toggleLabel = isBreakdownOpen ? 'Hide details' : `View ${breakdownLabel}`;
@@ -1331,7 +1332,7 @@ const GroupDetails = () => {
           </div>
         </div>
 
-        {canExpandBalance && (
+        {hasBreakdown && (
           <div
             id={`balance-breakdown-${balanceData.user.id}`}
             className="balance-breakdown"
@@ -1345,7 +1346,7 @@ const GroupDetails = () => {
               />
             )}
 
-            {hasDirectBalances && isBreakdownOpen && outgoingSuggestions.length > 0 && (
+            {hasTransferDetails && isBreakdownOpen && outgoingSuggestions.length > 0 && (
               <div className="balance-breakdown-group">
                 <div className="balance-breakdown-heading">
                   <span>To pay</span>
@@ -1364,10 +1365,10 @@ const GroupDetails = () => {
               </div>
             )}
 
-            {hasDirectBalances && isBreakdownOpen && incomingSuggestions.length > 0 && (
+            {hasTransferDetails && isBreakdownOpen && incomingSuggestions.length > 0 && (
               <div className="balance-breakdown-group">
                 <div className="balance-breakdown-heading">
-                  <span>To receive</span>
+                  <span>{isCurrentUser ? 'Who owes you' : 'To receive'}</span>
                   <strong>{currencySym}{incomingTotal.toFixed(2)}</strong>
                 </div>
                 {incomingSuggestions.map((settlement) => (
