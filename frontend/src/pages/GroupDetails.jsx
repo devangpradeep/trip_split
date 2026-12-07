@@ -3049,7 +3049,7 @@ const GroupDetails = () => {
               Remove <strong style={{ color: 'var(--text-primary)' }}>{pendingRemoveMember.name}</strong> from this group?
             </p>
             <p style={{ color: 'var(--danger-color)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-              This only removes group access. Members with expenses or settlements cannot be removed.
+              This removes group access. Expenses they entered will still show their name under Added by.
             </p>
 
             {removeMemberError && <div className="error-text" style={{ margin: 0 }}>{removeMemberError}</div>}

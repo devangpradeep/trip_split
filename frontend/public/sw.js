@@ -32,6 +32,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/groups/friend_candidates')) return;
 
   if (isViteDevRequest(url)) {
     event.respondWith(fetch(request));

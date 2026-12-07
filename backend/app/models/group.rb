@@ -23,4 +23,14 @@ class Group < ApplicationRecord
   def active?
     !archived?
   end
+
+  def member_removable?(user_id, by:)
+    created_by_id == by.id && active? && user_id != by.id && !member_has_financial_history?(user_id)
+  end
+
+  def member_has_financial_history?(user_id)
+    expenses.exists?(paid_by_id: user_id) ||
+      ExpenseSplit.where(expense: expenses, user_id: user_id).exists? ||
+      settlements.where('from_user_id = :user_id OR to_user_id = :user_id', user_id: user_id).exists?
+  end
 end

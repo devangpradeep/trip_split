@@ -39,6 +39,7 @@ module Api
       end
 
       def friend_candidates
+        no_store
         friends = User.joins(:group_memberships)
                       .where(group_memberships: { group_id: current_user.group_ids })
                       .where.not(id: current_user.id)
@@ -214,7 +215,7 @@ module Api
           email: member.email,
           avatar_url: member.avatar_url,
           is_guest: member.is_guest?,
-          can_remove: member_removable?(group, member)
+          can_remove: group.member_removable?(member.id, by: current_user)
         }
       end
 
@@ -239,24 +240,6 @@ module Api
 
       def group_has_financial_activity?(group)
         group.expenses.exists? || group.settlements.exists?
-      end
-
-      def member_removable?(group, member)
-        group.created_by_id == current_user.id &&
-          !group.archived? &&
-          member.id != current_user.id &&
-          !member_has_financial_history?(group, member.id)
-      end
-
-      def member_has_financial_history?(group, user_id)
-        group.expenses.exists?(paid_by_id: user_id) ||
-          group.expenses.exists?(created_by_id: user_id) ||
-          ExpenseSplit.joins(:expense)
-                      .where(expenses: { group_id: group.id }, user_id: user_id)
-                      .exists? ||
-          group.settlements
-               .where('from_user_id = :user_id OR to_user_id = :user_id', user_id: user_id)
-               .exists?
       end
     end
   end

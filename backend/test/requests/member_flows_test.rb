@@ -172,12 +172,72 @@ class MemberFlowsTest < ActionDispatch::IntegrationTest
     create_expense(group: @group, paid_by: @member, amount: '50.00',
                    splits: { @owner => '50.00' })
 
-    assert_no_difference 'GroupMembership.count' do
-      delete "/api/v1/groups/#{@group.id}/members/#{@member.id}",
-             headers: @owner_headers, as: :json
+    assert_member_cannot_be_removed(@member)
+  end
+
+  test 'member included in an expense split cannot be removed' do
+    create_expense(group: @group, paid_by: @owner, amount: '50.00',
+                   splits: { @owner => '50.00', @member => '0.00' })
+
+    assert_member_cannot_be_removed(@member)
+  end
+
+  test 'both participants in a settlement cannot be removed' do
+    guest = create_user(name: 'Guest', guest: true)
+    @group.group_memberships.create!(user: guest, role: 'member')
+    create_settlement(group: @group, from: @member, to: guest, amount: '50.00')
+
+    assert_member_cannot_be_removed(@member)
+    assert_member_cannot_be_removed(guest)
+  end
+
+  test 'owner can remove expense authors with no financial participation and keep their attribution' do
+    guest = create_user(name: 'Guest recorder', guest: true)
+    @group.group_memberships.create!(user: guest, role: 'member')
+    authors = [@member, guest]
+    authors.each do |author|
+      create_expense(group: @group, paid_by: @owner, created_by: author,
+                     amount: '50.00', splits: { @owner => '50.00' })
+
+      assert_equal true, member_payload(author).fetch('can_remove')
+      assert_difference 'GroupMembership.count', -1 do
+        delete "/api/v1/groups/#{@group.id}/members/#{author.id}", headers: @owner_headers, as: :json
+      end
+      assert_response :no_content
     end
 
-    assert_response :unprocessable_entity
+    get "/api/v1/groups/#{@group.id}/expenses", headers: @owner_headers, as: :json
+
+    assert_response :ok
+    actual_authors = json_response.to_h do |expense|
+      creator = expense.fetch('created_by')
+      [creator.fetch('id'), creator.fetch('name')]
+    end
+    assert_equal authors.to_h { |author| [author.id, author.name] }, actual_authors
+  end
+
+  test 'friend candidates reflect the remaining shared memberships after removals' do
+    @group.group_memberships.create!(user: @friend_in_another_group, role: 'member')
+
+    get '/api/v1/groups/friend_candidates', headers: @owner_headers, as: :json
+    assert_response :ok
+    assert_includes response.headers.fetch('Cache-Control'), 'no-store'
+    assert_includes json_response.fetch('friends').pluck('id'), @member.id
+
+    [@member, @friend_in_another_group].each do |member|
+      delete "/api/v1/groups/#{@group.id}/members/#{member.id}", headers: @owner_headers, as: :json
+      assert_response :no_content
+    end
+
+    get '/api/v1/groups/friend_candidates', headers: @owner_headers, as: :json
+    assert_response :ok
+    assert_equal [@friend_in_another_group.id], json_response.fetch('friends').pluck('id')
+
+    post "/api/v1/groups/#{@group.id}/members",
+         params: { member: { email: @member.email } },
+         headers: @owner_headers, as: :json
+    assert_response :created
+    assert_equal @member.id, json_response.dig('member', 'id')
   end
 
   test 'member with no financial history is removed without deleting their user account' do
@@ -205,6 +265,22 @@ class MemberFlowsTest < ActionDispatch::IntegrationTest
              headers: @owner_headers, as: :json
     end
 
+    assert_response :unprocessable_entity
+  end
+
+  private
+
+  def member_payload(member)
+    get "/api/v1/groups/#{@group.id}", headers: @owner_headers, as: :json
+    assert_response :ok
+    json_response.fetch('members').find { |entry| entry.fetch('id') == member.id }
+  end
+
+  def assert_member_cannot_be_removed(member)
+    assert_equal false, member_payload(member).fetch('can_remove')
+    assert_no_difference 'GroupMembership.count' do
+      delete "/api/v1/groups/#{@group.id}/members/#{member.id}", headers: @owner_headers, as: :json
+    end
     assert_response :unprocessable_entity
   end
 end
