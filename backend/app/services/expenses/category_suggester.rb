@@ -8,9 +8,9 @@ module Expenses
                               restaurants?|dhaba|bakery|alcohol(?:ic)?|liquor|beers?|wines?|cocktails?|
                               whisk(?:y|ey|ies|eys)|vodka|rum|gin|tequila|cider|brandy|bourbon|champagne|prosecco)\b/x,
       'transport' => /\b(?:trains?|flights?|airfare|buses|bus|metro|ferry|taxis?|cabs?|uber|ola|rickshaw|
-                         tolls?|parking|car\srental)\b/x,
+                         tolls?|parking|bugg(?:y|ies)|car\srental)\b/x,
       'activities' => /\b(?:museums?|aquarium|zoo|theme\spark|sightseeing|safari|trekking|concerts?|kayaking|rafting|
-                           tombs?|palaces?|forts?|castles?|monuments?|mausoleums?|ruins|temples?|heritage\ssites?)\b/x,
+                           tombs?|palaces?|forts?|castles?|monuments?|mausoleums?|ruins|temples?(?!\s+bugg(?:y|ies)\b)|heritage\ssites?)\b/x,
       'accommodation' => /\b(?:hotels?|motels?|hostels?|resorts?|homestay|airbnb|guest house|lodging)\b/
     }.freeze
 
