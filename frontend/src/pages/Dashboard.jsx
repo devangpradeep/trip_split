@@ -50,7 +50,6 @@ const Dashboard = () => {
   const [loadingArchivedGroups, setLoadingArchivedGroups] = useState(false);
   const [archivedGroupsError, setArchivedGroupsError] = useState('');
   const [friendCandidates, setFriendCandidates] = useState([]);
-  const [friendCandidatesLoaded, setFriendCandidatesLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showAddGroup, setShowAddGroup] = useState(false);
   const createGroupDialogRef = useRef(null);
@@ -104,14 +103,13 @@ const Dashboard = () => {
   }, [showAddGroup]);
 
   useEffect(() => {
-    if (!showAddGroup || friendCandidatesLoaded) return;
+    if (!showAddGroup) return;
 
     let cancelled = false;
     groupsApi.friendCandidates()
       .then((response) => {
         if (!cancelled) {
           setFriendCandidates(response.data?.friends || []);
-          setFriendCandidatesLoaded(true);
         }
       })
       .catch((error) => {
@@ -121,7 +119,7 @@ const Dashboard = () => {
     return () => {
       cancelled = true;
     };
-  }, [showAddGroup, friendCandidatesLoaded]);
+  }, [showAddGroup]);
 
   const uniqueFriendCandidates = Object.values(
     friendCandidates
@@ -178,6 +176,7 @@ const Dashboard = () => {
   const openCreateGroup = (event) => {
     event.currentTarget.focus({ preventScroll: true });
     setCreateGroupError('');
+    setFriendCandidates([]);
     setShowAddGroup(true);
   };
 

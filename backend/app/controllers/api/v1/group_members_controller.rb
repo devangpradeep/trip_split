@@ -6,6 +6,7 @@ module Api
       before_action :authenticate_user!
       before_action :set_group
       before_action :ensure_owner!, only: %i[suggestions create destroy]
+      around_action :lock_group, only: :destroy
       before_action :ensure_active_group!, only: %i[suggestions create destroy]
       before_action :set_membership, only: %i[destroy]
       before_action :ensure_not_self!, only: %i[destroy]
@@ -123,7 +124,7 @@ module Api
               phone: user.phone,
               avatar_url: user.avatar_url,
               is_guest: user.is_guest?,
-              can_remove: member_removable?(user.id)
+              can_remove: @group.member_removable?(user.id, by: current_user)
             }
           }, status: :created
         else
@@ -140,6 +141,10 @@ module Api
 
       def set_group
         @group = current_user.groups.find(params[:group_id])
+      end
+
+      def lock_group(&)
+        @group.with_lock(&)
       end
 
       def set_membership
@@ -168,29 +173,11 @@ module Api
       end
 
       def ensure_no_financial_history!
-        return unless member_has_financial_history?(@membership.user_id)
+        return unless @group.member_has_financial_history?(@membership.user_id)
 
         render json: {
           error: 'Remove this member from related expenses or settlements before deleting them from the group'
         }, status: :unprocessable_entity
-      end
-
-      def member_has_financial_history?(user_id)
-        @group.expenses.exists?(paid_by_id: user_id) ||
-          @group.expenses.exists?(created_by_id: user_id) ||
-          ExpenseSplit.joins(:expense)
-                      .where(expenses: { group_id: @group.id }, user_id: user_id)
-                      .exists? ||
-          @group.settlements
-                .where('from_user_id = :user_id OR to_user_id = :user_id', user_id: user_id)
-                .exists?
-      end
-
-      def member_removable?(user_id)
-        @group.created_by_id == current_user.id &&
-          !@group.archived? &&
-          user_id != current_user.id &&
-          !member_has_financial_history?(user_id)
       end
 
       def notify_member_added(user)
