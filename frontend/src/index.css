@@ -260,6 +260,29 @@ body.app-installed {
   transition: all 0.2s ease;
 }
 
+/* Keep the sign-up password toggle inside the input without covering typed text. */
+.register-password-field {
+  position: relative;
+}
+
+.register-password-field input {
+  padding-inline-end: 3.25rem;
+}
+
+.register-password-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 44px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.register-password-toggle:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -3px;
+}
+
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
   outline: none;
   border-color: var(--primary-color);
@@ -3106,13 +3129,25 @@ body:has(.receipt-lightbox-dialog[open]) {
   margin-bottom: 0;
 }
 
-.expense-filter-fields select {
-  width: 100%;
+.expense-filter-fields .custom-select-trigger {
+  gap: var(--space-2);
+}
+
+.expense-filter-fields .custom-select-trigger > span:first-child {
   min-width: 0;
-  min-height: 44px;
-  padding-block: var(--space-2);
-  padding-left: var(--space-3);
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expense-filter-fields .custom-select-caret {
+  flex-shrink: 0;
+}
+
+.expense-filter-fields .custom-select-menu {
+  max-height: min(16rem, 40dvh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 
 .expense-filter-summary {

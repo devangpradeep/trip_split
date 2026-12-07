@@ -1450,10 +1450,9 @@ const GroupDetails = () => {
     label: member.id === user.id ? 'You' : member.name
   }));
   const filterMemberOptions = [
-    <option key={user.id} value={user.id}>You</option>,
-    ...group.members.filter((member) => member.id !== user.id).map((member) => (
-      <option key={member.id} value={member.id}>{member.name}</option>
-    ))
+    { value: '', label: 'Anyone' },
+    ...payerOptions.filter((option) => option.value === user.id),
+    ...payerOptions.filter((option) => option.value !== user.id),
   ];
   const groupExpenseFilters = expenseFilters?.groupId === id ? expenseFilters : null;
   const validFilterMemberId = (memberId) => group.members.some((member) => member.id === memberId) ? memberId : '';
@@ -2017,27 +2016,25 @@ const GroupDetails = () => {
             <div className="expense-filters" role="group" aria-label="Expense filters">
               <div className="expense-filter-fields">
                 <div className="form-group">
-                  <label htmlFor="expense-filter-paid-by">Paid by</label>
-                  <select
-                    ref={paidByFilterRef}
+                  <label id="expense-filter-paid-by-label" htmlFor="expense-filter-paid-by">Paid by</label>
+                  <CustomSelect
+                    triggerRef={paidByFilterRef}
                     id="expense-filter-paid-by"
+                    labelId="expense-filter-paid-by-label"
                     value={paidByFilter}
-                    onChange={(event) => updateExpenseFilters(event.target.value, splitWithFilter)}
-                  >
-                    <option value="">Anyone</option>
-                    {filterMemberOptions}
-                  </select>
+                    options={filterMemberOptions}
+                    onChange={(paidBy) => updateExpenseFilters(paidBy, splitWithFilter)}
+                  />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="expense-filter-split-with">Split with</label>
-                  <select
+                  <label id="expense-filter-split-with-label" htmlFor="expense-filter-split-with">Split with</label>
+                  <CustomSelect
                     id="expense-filter-split-with"
+                    labelId="expense-filter-split-with-label"
                     value={splitWithFilter}
-                    onChange={(event) => updateExpenseFilters(paidByFilter, event.target.value)}
-                  >
-                    <option value="">Anyone</option>
-                    {filterMemberOptions}
-                  </select>
+                    options={filterMemberOptions}
+                    onChange={(splitWith) => updateExpenseFilters(paidByFilter, splitWith)}
+                  />
                 </div>
               </div>
               <div className="expense-filter-summary">

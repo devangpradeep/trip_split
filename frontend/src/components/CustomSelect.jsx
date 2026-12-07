@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-export default function CustomSelect({ value, options, onChange, disabled = false, labelId, id }) {
+export default function CustomSelect({ value, options, onChange, disabled = false, labelId, id, triggerRef: externalTriggerRef }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
-  const triggerRef = useRef(null);
+  const localTriggerRef = useRef(null);
+  const triggerRef = externalTriggerRef ?? localTriggerRef;
   const menuRef = useRef(null);
   const menuId = useId();
   const valueId = useId();
