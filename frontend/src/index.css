@@ -3096,6 +3096,40 @@ body:has(.receipt-lightbox-dialog[open]) {
   gap: var(--space-2);
 }
 
+.expense-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.expense-filter-fields .form-group {
+  margin-bottom: 0;
+}
+
+.expense-filter-fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-block: var(--space-2);
+  padding-left: var(--space-3);
+  text-overflow: ellipsis;
+}
+
+.expense-filter-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.expense-filter-summary .btn {
+  padding-inline: var(--space-2);
+  min-height: 44px;
+  border-color: transparent;
+}
+
 .expense-form-fields-row {
   display: flex;
   gap: var(--space-3);
@@ -3189,26 +3223,41 @@ body:has(.receipt-lightbox-dialog[open]) {
   text-decoration: underline;
 }
 
-/* Receipt badge on expense card */
-.expense-receipt-badge {
-  display: inline-flex;
+/* Receipt badge beside the expense title */
+.expense-title-row:has(.expense-receipt-badge) {
+  display: flex;
   align-items: center;
-  gap: 0.3rem;
-  margin-top: 0.35rem;
-  padding: 0.18rem var(--space-2);
-  border-radius: var(--radius-compact);
-  font-family: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--primary-color);
-  background: var(--primary-light);
-  border: var(--border-width) solid var(--accent-edge);
-  cursor: pointer;
-  transition: background 0.15s;
+  gap: var(--space-2);
 }
 
-.expense-receipt-badge:hover {
-  background: var(--surface-hover);
+.expense-title-row:has(.expense-receipt-badge) .expense-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expense-row-compact .expense-receipt-badge {
+  flex-shrink: 0;
+  min-width: 0;
+  /* Match the other actions without adding height to the title line. */
+  margin-block: -4px;
+}
+
+.expense-receipt-badge:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .expense-row-compact .expense-receipt-badge {
+    min-width: 28px;
+    padding-inline: 0;
+  }
+
+  .expense-receipt-badge span {
+    display: none;
+  }
 }
 
 /* Receipt lightbox */
@@ -3619,6 +3668,10 @@ body:has(.receipt-lightbox-dialog[open]) {
   .group-section.active {
     display: block;
   }
+
+  .expense-filters {
+    margin-block: var(--space-4);
+  }
 }
 
 @media (max-width: 760px) {
@@ -3682,6 +3735,12 @@ body:has(.receipt-lightbox-dialog[open]) {
   }
 
   .group-mobile-sections {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 380px) {
+  .expense-filter-fields {
     grid-template-columns: 1fr;
   }
 }

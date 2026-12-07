@@ -15,6 +15,7 @@ import {
   Camera,
   X,
   Image,
+  Paperclip,
   ChevronDown,
   Mail,
   Phone,
@@ -104,6 +105,9 @@ const GroupDetails = () => {
   
   const [group, setGroup] = useState(null);
   const [expenses, setExpenses] = useState([]);
+  const [expenseFilters, setExpenseFilters] = useState(null);
+  const expenseListRef = useRef(null);
+  const paidByFilterRef = useRef(null);
   const [balances, setBalances] = useState([]);
   const [suggestedSettlements, setSuggestedSettlements] = useState([]);
   const [guestSettlementSuggestions, setGuestSettlementSuggestions] = useState([]);
@@ -1445,6 +1449,25 @@ const GroupDetails = () => {
     value: member.id,
     label: member.id === user.id ? 'You' : member.name
   }));
+  const filterMemberOptions = [
+    <option key={user.id} value={user.id}>You</option>,
+    ...group.members.filter((member) => member.id !== user.id).map((member) => (
+      <option key={member.id} value={member.id}>{member.name}</option>
+    ))
+  ];
+  const groupExpenseFilters = expenseFilters?.groupId === id ? expenseFilters : null;
+  const validFilterMemberId = (memberId) => group.members.some((member) => member.id === memberId) ? memberId : '';
+  const paidByFilter = validFilterMemberId(groupExpenseFilters?.paidBy);
+  const splitWithFilter = validFilterMemberId(groupExpenseFilters?.splitWith);
+  const hasExpenseFilters = Boolean(paidByFilter || splitWithFilter);
+  const visibleExpenses = hasExpenseFilters ? expenses.filter((expense) => (
+    (!paidByFilter || expense.paid_by.id === paidByFilter) &&
+    (!splitWithFilter || expense.expense_splits.some((split) => (split.user?.id ?? split.user_id) === splitWithFilter))
+  )) : expenses;
+  const updateExpenseFilters = (paidBy, splitWith) => {
+    setExpenseFilters({ groupId: id, paidBy, splitWith });
+    if (expenseListRef.current) expenseListRef.current.scrollTop = 0;
+  };
   const filteredFriendSuggestions = friendSuggestions.filter((person) => {
     if (!person.email) return false;
     return !existingMemberEmails.has(person.email.toLowerCase());
@@ -1778,6 +1801,9 @@ const GroupDetails = () => {
           className="glass-panel animate-fade-in modal-card form-modal-card create-expense-dialog"
           aria-labelledby="create-expense-title"
           onCancel={(event) => {
+            // Canceling a nested file picker also fires a cancel event.
+            if (event.target !== event.currentTarget) return;
+
             event.preventDefault();
             closeAddExpenseDialog();
           }}
@@ -1987,19 +2013,80 @@ const GroupDetails = () => {
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 expense-list expense-list-compact">
-            {expenses.length === 0 ? (
+          {(expenses.length > 0 || hasExpenseFilters) && (
+            <div className="expense-filters" role="group" aria-label="Expense filters">
+              <div className="expense-filter-fields">
+                <div className="form-group">
+                  <label htmlFor="expense-filter-paid-by">Paid by</label>
+                  <select
+                    ref={paidByFilterRef}
+                    id="expense-filter-paid-by"
+                    value={paidByFilter}
+                    onChange={(event) => updateExpenseFilters(event.target.value, splitWithFilter)}
+                  >
+                    <option value="">Anyone</option>
+                    {filterMemberOptions}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="expense-filter-split-with">Split with</label>
+                  <select
+                    id="expense-filter-split-with"
+                    value={splitWithFilter}
+                    onChange={(event) => updateExpenseFilters(paidByFilter, event.target.value)}
+                  >
+                    <option value="">Anyone</option>
+                    {filterMemberOptions}
+                  </select>
+                </div>
+              </div>
+              <div className="expense-filter-summary">
+                <span role="status">
+                  {hasExpenseFilters && `Showing ${visibleExpenses.length} of ${expenses.length} ${expenses.length === 1 ? 'expense' : 'expenses'}`}
+                </span>
+                {hasExpenseFilters && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      updateExpenseFilters('', '');
+                      paidByFilterRef.current.focus();
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div ref={expenseListRef} className="flex flex-col gap-3 expense-list expense-list-compact">
+            {visibleExpenses.length === 0 ? (
               <div className="glass-panel text-center" style={{ padding: '3rem 2rem' }}>
                 <Receipt size={40} style={{ color: 'var(--text-secondary)', margin: '0 auto 1rem', opacity: 0.5 }} />
-                <p>No expenses yet. Go ahead and add one!</p>
+                <p>{hasExpenseFilters ? 'No expenses match these filters.' : 'No expenses yet. Go ahead and add one!'}</p>
               </div>
             ) : (
-              expenses.map(expense => (
+              visibleExpenses.map(expense => (
                 <div key={expense.id} className="glass-panel expense-row expense-row-compact">
                   <div className="flex items-center gap-4 expense-main">
                     <ExpenseCategoryIcon category={expense.category} />
                     <div>
-                      <div className="expense-title">{expense.description}</div>
+                      <div className="expense-title-row">
+                        <div className="expense-title">{expense.description}</div>
+                        {expense.receipt_url && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary expense-action-btn expense-receipt-badge"
+                            onClick={() => setReceiptLightbox(expense.receipt_url)}
+                            aria-label="View receipt"
+                            title="View receipt"
+                          >
+                            <Paperclip size={14} aria-hidden="true" />
+                            <span>Receipt</span>
+                          </button>
+                        )}
+                      </div>
                       <div className="expense-subtitle">
                         {expense.paid_by.id === user.id ? 'You' : expense.paid_by.name} paid {currencySym}{parseFloat(expense.amount).toFixed(2)}
                       </div>
@@ -2012,16 +2099,6 @@ const GroupDetails = () => {
                           </>
                         )}
                       </div>
-                      {expense.receipt_url && (
-                        <button
-                          type="button"
-                          className="expense-receipt-badge"
-                          onClick={() => setReceiptLightbox(expense.receipt_url)}
-                          title="View receipt"
-                        >
-                          <Image size={13} /> Receipt
-                        </button>
-                      )}
                     </div>
                   </div>
                   <div className="text-right expense-side">
